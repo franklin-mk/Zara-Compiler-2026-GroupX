@@ -4,17 +4,28 @@ project(ZaraCompiler LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(ZARA_BUILD_TESTS "Build GoogleTest-based tests" ON)
+
+include(CheckCXXCompilerFlag)
 
 set(ZARA_WARNING_FLAGS
     -Wall
     -Wextra
     -Werror
-    -freflection
 )
+
+if(NOT MSVC)
+  set(_saved_required_flags "${CMAKE_REQUIRED_FLAGS}")
+  set(CMAKE_REQUIRED_FLAGS "-std=c++26")
+  check_cxx_compiler_flag("-freflection" ZARA_HAS_REFLECTION)
+  set(CMAKE_REQUIRED_FLAGS "${_saved_required_flags}")
+  if(ZARA_HAS_REFLECTION)
+    list(APPEND ZARA_WARNING_FLAGS -freflection)
+  endif()
+endif()
 
 set(ZARA_MSVC_WARNING_FLAGS
     /W4
@@ -29,51 +40,67 @@ function(zara_set_warning_options target scope)
   endif()
 endfunction()
 
-# Core compiler library (sources in src/, headers in include/)
+# Flex lexer generation (explicitly uses src/lex.l, not src/lexer.l)
+find_package(FLEX REQUIRED)
+flex_target(ZaraLexer
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/lex.l"
+  "${CMAKE_CURRENT_BINARY_DIR}/lex.yy.cc"
+)
+
+if(NOT MSVC)
+  set_source_files_properties("${FLEX_ZaraLexer_OUTPUTS}" PROPERTIES
+    COMPILE_OPTIONS "-Wno-sign-compare;-Wno-unused-parameter;-Wno-unused-function"
+  )
+endif()
+
+# Core compiler library (sources in src/, generated Flex scanner, headers in include/)
 file(GLOB ZARA_LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
-# Exclude main.cpp from library; it is the app entry point.
 list(FILTER ZARA_LIB_SOURCES EXCLUDE REGEX ".*/main\\.cpp$")
 
-add_library(zara_compiler_lib ${ZARA_LIB_SOURCES})
+add_library(zara_compiler_lib
+  ${ZARA_LIB_SOURCES}
+  ${FLEX_ZaraLexer_OUTPUTS}
+)
 target_include_directories(zara_compiler_lib PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  "${CMAKE_CURRENT_BINARY_DIR}"
 )
+if(FLEX_INCLUDE_DIRS)
+  target_include_directories(zara_compiler_lib PUBLIC ${FLEX_INCLUDE_DIRS})
+endif()
 zara_set_warning_options(zara_compiler_lib PRIVATE)
 
-# Main executable
-add_executable(zara_compiler "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
-target_link_libraries(zara_compiler PRIVATE zara_compiler_lib)
-target_include_directories(zara_compiler PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}/include"
-)
-zara_set_warning_options(zara_compiler PRIVATE)
+# Main executable (if src/main.cpp is present)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+  add_executable(zara_compiler "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+  target_link_libraries(zara_compiler PRIVATE zara_compiler_lib)
+  zara_set_warning_options(zara_compiler PRIVATE)
+endif()
 
+# GoogleTest support (runs only when the test command such as `ctest` is executed)
 if(ZARA_BUILD_TESTS)
   find_package(GTest QUIET)
 
   if(NOT GTest_FOUND)
-    include(FetchContent)
-    set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-    FetchContent_Declare(
-      googletest
-      GIT_REPOSITORY https://github.com/google/googletest.git
-      GIT_TAG v1.15.2
+    message(WARNING
+      "GTest is not installed. Unit tests will not be built. "
+      "Please install GoogleTest (e.g. gtest-devel or libgtest-dev) to run tests."
     )
-    FetchContent_MakeAvailable(googletest)
-  endif()
+  else()
+    enable_testing()
+    include(GoogleTest)
 
-  enable_testing()
-  include(GoogleTest)
-
-  file(GLOB ZARA_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
-  if(ZARA_TEST_SOURCES)
-    add_executable(zara_tests ${ZARA_TEST_SOURCES})
-    target_include_directories(zara_tests PRIVATE
-      "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    )
-    target_link_libraries(zara_tests PRIVATE zara_compiler_lib GTest::gtest_main)
-    zara_set_warning_options(zara_tests PRIVATE)
-    gtest_discover_tests(zara_tests DISCOVERY_MODE PRE_TEST)
+    file(GLOB ZARA_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
+    if(ZARA_TEST_SOURCES)
+      add_executable(zara_tests ${ZARA_TEST_SOURCES})
+      target_include_directories(zara_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+      )
+      target_link_libraries(zara_tests PRIVATE zara_compiler_lib GTest::gtest_main)
+      zara_set_warning_options(zara_tests PRIVATE)
+      gtest_discover_tests(zara_tests DISCOVERY_MODE PRE_TEST)
+    else()
+      message(STATUS "No test sources found in ${CMAKE_CURRENT_SOURCE_DIR}/tests.")
+    endif()
   endif()
 endif()

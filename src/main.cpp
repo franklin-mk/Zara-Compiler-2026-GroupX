@@ -4,6 +4,7 @@
 #include <fstream>
 #include <meta>
 #include <print>
+#include <sstream>
 #include <string>
 
 #include "LexemeToSymbolTable.hpp"
@@ -39,8 +40,12 @@ const std::string_view getTokenTypeName(TokenType type) {
 }
 
 int main() {
-  const std::filesystem::path demosPath =
-      std::filesystem::absolute("../demos/");
+  std::filesystem::path demosPath = std::filesystem::absolute("../demos/");
+
+  if (!std::filesystem::exists(demosPath)) {
+    std::println(stderr, "Could not locate demos directory.");
+    return 1;
+  }
 
   for (const auto &directoryEntry :
        std::filesystem::directory_iterator{demosPath}) {
