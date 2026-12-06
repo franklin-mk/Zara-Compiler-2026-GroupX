@@ -1,15 +1,13 @@
-# Zara Compiler 2026 (Group X)
+# Week 1: Overview of Compilers and Symbol Table
 
-**Project:** Design and Implementation of the Zara Programming Language Compiler  
-**Course:** CCS 3207 – Compiler Construction
+## Overview
+This branch implements the **Week 1** milestone for the Zara Programming Language Compiler (CCS 3207), focusing on compiler fundamentals and a foundational **Symbol Table**.
 
-## Group Members
-- **Franklin:** C026-01-0730/2024
-- **Rensis:** C026-01-0788/2024
-- **Ted:** C026-01-0728/2024
-- **Paul:** C026-01-0799/2024
-
-## Requirements and Dependencies
-1. A C++26 compiler is required (`g++` or `clang++`)
-2. `cmake`
-3. `gtest` (can be automatically downloaded with CMake)
+## Objectives & Scope
+- **Supported Data Types:** `Integer`, `Float`, `String`, `Array`, and `Stack`.
+- **Core Symbol Table Operations:**
+  - **Add:** Insert new variables and subprograms with their types and scopes.
+  - **Update:** Modify attributes or values of existing entries.
+  - **Search:** Check whether an identifier exists in the symbol table.
+  - **Retrieve:** Fetch stored metadata (data type, category, scope) for a given identifier.
+- **Zara Test Program:** Demonstrates variable declarations across all five data types alongside subprogram definitions and verifies symbol table accuracy.
