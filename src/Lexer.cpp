@@ -11,7 +11,7 @@ Lexer::Lexer(std::string_view sourceCode)
 
 void Lexer::logError(const std::string &errorMessage) {
   hasError_ = true;
-  std::println(stderr, "{}", errorMessage);
+  std::println(stderr, "\033[31m{}\033[0m", errorMessage);
 }
 
 void Lexer::addToken(TokenType type) {
@@ -32,8 +32,8 @@ void Lexer::addToken(TokenType type) {
             .column = tokColumn};
 
   if (std::ranges::find(LST::shouldAddLexemesToSymbolTable.begin(),
-                        LST::shouldAddLexemesToSymbolTable.end(), type) !=
-      LST::shouldAddLexemesToSymbolTable.end()) {
+                        LST::shouldAddLexemesToSymbolTable.end(),
+                        type) != LST::shouldAddLexemesToSymbolTable.end()) {
     const std::string lexeme =
         isStringLiteral ? stringBuffer_ : std::string(YYText());
     tok.index = result_.symTable.add(lexeme);

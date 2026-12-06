@@ -92,26 +92,26 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 <STRING_STATE>\\t       { stringBuffer_ += '\t'; }
 <STRING_STATE>\\r       { stringBuffer_ += '\r'; }
 <STRING_STATE>\\.       {
-  logError(std::format("[{}:{}] Unsupported escape sequence: {}",
+  logError(std::format("At line {}, column {}: Unsupported escape sequence: {}",
                        tokenLine_, tokenColumn_, YYText()));
 }
 <STRING_STATE>\\\n      {
-  logError(std::format("[{}:{}] Unclosed string literal",
+  logError(std::format("At line {}, column {}: Unclosed string literal",
                        stringStartLine_, stringStartColumn_));
   BEGIN(INITIAL);
 }
 <STRING_STATE>\\        {
-  logError(std::format("[{}:{}] Unclosed string literal",
+  logError(std::format("At line {}, column {}: Unclosed string literal",
                        stringStartLine_, stringStartColumn_));
   BEGIN(INITIAL);
 }
 <STRING_STATE>\n        {
-  logError(std::format("[{}:{}] Unclosed string literal",
+  logError(std::format("At line {}, column {}: Unclosed string literal",
                        stringStartLine_, stringStartColumn_));
   BEGIN(INITIAL);
 }
 <STRING_STATE><<EOF>>   {
-  logError(std::format("[{}:{}] Unclosed string literal",
+  logError(std::format("At line {}, column {}: Unclosed string literal",
                        stringStartLine_, stringStartColumn_));
   BEGIN(INITIAL);
   addToken(TokenType::ENDOFFILE);
@@ -125,7 +125,7 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 }
 
 .               {
-  logError(std::format("[{}:{}] Unsupported character: {}",
+  logError(std::format("At line {}, column {}: Unsupported character: {}",
                        tokenLine_, tokenColumn_, YYText()));
   return 1;
 }
