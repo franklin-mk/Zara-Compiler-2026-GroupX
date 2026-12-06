@@ -34,11 +34,14 @@ inline bool storesLexemeInSymbolTable(TokenType type) {
 
 inline void expectLexResult(std::string_view input,
                             const std::vector<ExpectedToken> &expected) {
+  testing::internal::CaptureStdout();
   testing::internal::CaptureStderr();
   Lexer lexer(input);
   const auto result = lexer.lex();
   const std::string stderrOutput = testing::internal::GetCapturedStderr();
+  const std::string stdoutOutput = testing::internal::GetCapturedStdout();
 
+  EXPECT_TRUE(stdoutOutput.empty()) << "Unexpected stdout:\n" << stdoutOutput;
   EXPECT_TRUE(stderrOutput.empty()) << "Unexpected stderr:\n" << stderrOutput;
   ASSERT_TRUE(result.has_value());
   ASSERT_EQ(result->tokens.size(), expected.size());
@@ -57,14 +60,17 @@ inline void expectLexResult(std::string_view input,
   }
 }
 
-inline void expectLexLocations(
-    std::string_view input,
-    const std::vector<ExpectedTokenLocation> &expected) {
+inline void
+expectLexLocations(std::string_view input,
+                   const std::vector<ExpectedTokenLocation> &expected) {
+  testing::internal::CaptureStdout();
   testing::internal::CaptureStderr();
   Lexer lexer(input);
   const auto result = lexer.lex();
   const std::string stderrOutput = testing::internal::GetCapturedStderr();
+  const std::string stdoutOutput = testing::internal::GetCapturedStdout();
 
+  EXPECT_TRUE(stdoutOutput.empty()) << "Unexpected stdout:\n" << stdoutOutput;
   EXPECT_TRUE(stderrOutput.empty()) << "Unexpected stderr:\n" << stderrOutput;
   ASSERT_TRUE(result.has_value());
   ASSERT_EQ(result->tokens.size(), expected.size());
@@ -87,13 +93,20 @@ inline void expectLexLocations(
 
 inline void expectLexError(std::string_view input,
                            std::string_view expectedStderr) {
+  testing::internal::CaptureStdout();
   testing::internal::CaptureStderr();
   Lexer lexer(input);
   const auto result = lexer.lex();
   const std::string stderrOutput = testing::internal::GetCapturedStderr();
+  const std::string stdoutOutput = testing::internal::GetCapturedStdout();
 
+  EXPECT_TRUE(stdoutOutput.empty()) << "Unexpected stdout:\n" << stdoutOutput;
   EXPECT_FALSE(result.has_value());
   EXPECT_EQ(stderrOutput, expectedStderr);
+}
+
+inline std::string formatErrorMessage(std::string_view expectedErr) {
+  return std::format("\033[31m{}\033[0m\n", expectedErr);
 }
 
 } // namespace zara_test

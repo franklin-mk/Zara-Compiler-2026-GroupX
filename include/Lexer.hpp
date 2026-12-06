@@ -34,6 +34,9 @@ private:
   std::string stringBuffer_{};
   size_t stringStartLine_{1};
   size_t stringStartColumn_{1};
+  size_t commentDepth = 0;
+  size_t commentStartLine_{1};
+  size_t commentStartColumn_{1};
 
 private:
   void logError(const std::string &errorMessage);

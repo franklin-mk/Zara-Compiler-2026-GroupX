@@ -15,8 +15,9 @@
   }
 %}
 
-%option c++ noyywrap yyclass="Lexer"
+%option c++ noyywrap nodefault yyclass="Lexer"
 %x STRING_STATE
+%x MULTILINE_COMMENT_STATE
 
 DIGIT       [0-9]
 IDENTIFIER  [a-zA-Z_][a-zA-Z0-9_]*
@@ -65,7 +66,7 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 
 {BAD_FLOAT}     {
   logError(std::format(
-      "[{}:{}] Extraneous '.' used in definition of the floating point number: {}",
+      "At line {}, column {}: Extraneous '.' used in definition of the floating point number: {}",
       tokenLine_, tokenColumn_, YYText()));
   return 1;
 }
@@ -118,6 +119,36 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
   return 0;
 }
 <STRING_STATE>[^\\"\n]+ { stringBuffer_ += YYText(); }
+
+"/*" {
+  commentDepth++;
+  commentStartLine_ = tokenLine_;
+  commentStartColumn_ = tokenColumn_;
+  BEGIN(MULTILINE_COMMENT_STATE);
+}
+
+<MULTILINE_COMMENT_STATE>\/\* {
+  commentDepth++;
+}
+
+<MULTILINE_COMMENT_STATE>\*\/ {
+  commentDepth--;
+  if(commentDepth == 0){
+    BEGIN(INITIAL);
+  }
+}
+
+<MULTILINE_COMMENT_STATE>\n { /* Line and column updated in YY_USER_ACTION */ }
+<MULTILINE_COMMENT_STATE>.  { /* Consume multiline comment character */ }
+
+<MULTILINE_COMMENT_STATE><<EOF>> {
+  logError(std::format(
+        "At line {}, column {}: Unterminated multiline comment encountered",
+        commentStartLine_, commentStartColumn_));
+  BEGIN(INITIAL);
+  addToken(TokenType::ENDOFFILE);
+  return 0;
+}
 
 <<EOF>>         {
   addToken(TokenType::ENDOFFILE);

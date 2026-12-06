@@ -229,6 +229,152 @@ TEST(LexerTokenTest, SkipsSingleLineCommentsIncludingAtEof) {
                          });
 }
 
+TEST(LexerTokenTest, SkipsEmptyAndSingleLineMultilineComments) {
+  expectLexResult("/**/", {{TokenType::ENDOFFILE}});
+  expectLexResult("/***/", {{TokenType::ENDOFFILE}});
+  expectLexResult("/* single line block comment */", {{TokenType::ENDOFFILE}});
+  expectLexResult("int/*c1*/x/*c2*/=/*c3*/42;/*eof*/",
+                  {
+                      {TokenType::INTEGERKW},
+                      {TokenType::IDENTIFIER, "x"},
+                      {TokenType::ASSIGNMENT},
+                      {TokenType::INTEGERLIT, "42"},
+                      {TokenType::SEMICOLON},
+                      {TokenType::ENDOFFILE},
+                  });
+}
+
+TEST(LexerTokenTest, SkipsMultiLineAndMultipleBlockComments) {
+  const std::string input = "/* leading\n"
+                            " * block\n"
+                            " * comment\n"
+                            " */\n"
+                            "int a = /* mid */ 1;\n"
+                            "/* second\r\n"
+                            "\tblock */\n"
+                            "float b = 2.5;";
+  expectLexResult(input, {
+                             {TokenType::INTEGERKW},
+                             {TokenType::IDENTIFIER, "a"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::INTEGERLIT, "1"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::FLOATKW},
+                             {TokenType::IDENTIFIER, "b"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::FLOATLIT, "2.5"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::ENDOFFILE},
+                         });
+}
+
+TEST(LexerTokenTest, SkipsNestedMultilineCommentsToArbitraryDepth) {
+  expectLexResult("/*/**/*/", {{TokenType::ENDOFFILE}});
+  expectLexResult("/* outer /* inner */ still outer */ int a = 1;",
+                  {
+                      {TokenType::INTEGERKW},
+                      {TokenType::IDENTIFIER, "a"},
+                      {TokenType::ASSIGNMENT},
+                      {TokenType::INTEGERLIT, "1"},
+                      {TokenType::SEMICOLON},
+                      {TokenType::ENDOFFILE},
+                  });
+  expectLexResult("/* 1 /* 2 /* 3 */ 2 */ 1 */ int a = 1;",
+                  {
+                      {TokenType::INTEGERKW},
+                      {TokenType::IDENTIFIER, "a"},
+                      {TokenType::ASSIGNMENT},
+                      {TokenType::INTEGERLIT, "1"},
+                      {TokenType::SEMICOLON},
+                      {TokenType::ENDOFFILE},
+                  });
+  const std::string sequentialNested = R"(
+/* outer
+   /* inner one */
+   middle text
+   /* inner two
+      /* deepest */
+   */
+   still inside outer
+*/
+return 0;
+)";
+  expectLexResult(sequentialNested, {
+                                        {TokenType::RETURN},
+                                        {TokenType::INTEGERLIT, "0"},
+                                        {TokenType::SEMICOLON},
+                                        {TokenType::ENDOFFILE},
+                                    });
+}
+
+TEST(LexerTokenTest, ClosesMultilineCommentOnlyWithClosingDelimiter) {
+  // Single '*', '/', '* /', '/ *', newlines, and '//' do not close a multiline
+  // comment; only a matching '*/' returns the lexer to INITIAL.
+  expectLexResult("/* * / / * ** // \n int ignored = 99;\n */ int closed = 1;",
+                  {
+                      {TokenType::INTEGERKW},
+                      {TokenType::IDENTIFIER, "closed"},
+                      {TokenType::ASSIGNMENT},
+                      {TokenType::INTEGERLIT, "1"},
+                      {TokenType::SEMICOLON},
+                      {TokenType::ENDOFFILE},
+                  });
+
+  // Closing with '*/' immediately resumes lexing tokens with no whitespace.
+  expectLexResult("/* comment */return 0;",
+                  {
+                      {TokenType::RETURN},
+                      {TokenType::INTEGERLIT, "0"},
+                      {TokenType::SEMICOLON},
+                      {TokenType::ENDOFFILE},
+                  });
+}
+
+TEST(LexerTokenTest, IgnoresSpecialCharactersAndCommentLikeTokensInsideBlockComments) {
+  const std::string input =
+      "/* * / ** / * \"unclosed \\q 1.2.3 @#$!&~? // not line comment\n"
+      "   int if class function return */ int ok = 1;";
+  expectLexResult(input, {
+                             {TokenType::INTEGERKW},
+                             {TokenType::IDENTIFIER, "ok"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::INTEGERLIT, "1"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::ENDOFFILE},
+                         });
+}
+
+TEST(LexerTokenTest, HandlesMultilineCommentInteractionsWithStringsAndLineComments) {
+  expectLexResult("// /* line comment swallows opener\nint a = 1;",
+                  {
+                      {TokenType::INTEGERKW},
+                      {TokenType::IDENTIFIER, "a"},
+                      {TokenType::ASSIGNMENT},
+                      {TokenType::INTEGERLIT, "1"},
+                      {TokenType::SEMICOLON},
+                      {TokenType::ENDOFFILE},
+                  });
+
+  expectLexResult(R"(string s = "/* not a comment */";)",
+                  {
+                      {TokenType::STRINGKW},
+                      {TokenType::IDENTIFIER, "s"},
+                      {TokenType::ASSIGNMENT},
+                      {TokenType::STRINGLIT, "/* not a comment */"},
+                      {TokenType::SEMICOLON},
+                      {TokenType::ENDOFFILE},
+                  });
+
+  expectLexResult("a */ b",
+                  {
+                      {TokenType::IDENTIFIER, "a"},
+                      {TokenType::MULTIPLICATION},
+                      {TokenType::DIVISION},
+                      {TokenType::IDENTIFIER, "b"},
+                      {TokenType::ENDOFFILE},
+                  });
+}
+
 TEST(LexerTokenTest, TokenizesRealisticZaraProgram) {
   const std::string input = R"(
 class Point extends Base {
