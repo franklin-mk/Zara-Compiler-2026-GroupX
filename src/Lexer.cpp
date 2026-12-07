@@ -1,7 +1,7 @@
-#include <algorithm>
-#include <print>
-
 #include "Lexer.hpp"
+
+#include "Diagnostics.hpp"
+#include "LexemeToSymbolTable.hpp"
 
 Lexer::Lexer(std::string_view sourceCode)
     : yyFlexLexer(), ownedInput_(std::make_unique<std::istringstream>(
@@ -9,9 +9,10 @@ Lexer::Lexer(std::string_view sourceCode)
   switch_streams(ownedInput_.get(), nullptr);
 }
 
-void Lexer::logError(const std::string &errorMessage) {
+void Lexer::reportErrorAt(size_t line, size_t column,
+                          std::string_view message) {
   hasError_ = true;
-  std::println(stderr, "\033[31m{}\033[0m", errorMessage);
+  zara::diagnostics::printError(line, column, message);
 }
 
 void Lexer::addToken(TokenType type) {
@@ -26,14 +27,14 @@ void Lexer::addToken(TokenType type) {
     tokColumn = column_;
   }
 
-  Token tok{.type = type,
-            .index = std::nullopt,
-            .line = tokLine,
-            .column = tokColumn};
+  Token tok{
+      .type = type,
+      .index = std::nullopt,
+      .line = tokLine,
+      .column = tokColumn,
+  };
 
-  if (std::ranges::find(LST::shouldAddLexemesToSymbolTable.begin(),
-                        LST::shouldAddLexemesToSymbolTable.end(),
-                        type) != LST::shouldAddLexemesToSymbolTable.end()) {
+  if (LST::storesLexemeInSymbolTable(type)) {
     const std::string lexeme =
         isStringLiteral ? stringBuffer_ : std::string(YYText());
     tok.index = result_.symTable.add(lexeme);

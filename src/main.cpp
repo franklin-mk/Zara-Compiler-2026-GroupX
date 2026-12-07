@@ -1,88 +1,114 @@
+#include <algorithm>
 #include <array>
 #include <filesystem>
-#include <format>
 #include <fstream>
 #include <meta>
 #include <print>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 #include "LexemeToSymbolTable.hpp"
 #include "Lexer.hpp"
+#include "Parser/PrettyPrintor.hpp"
+#include "TDParser.hpp"
 #include "TokenType.hpp"
 
-constexpr size_t numberOfTokenTypes =
-    std::define_static_array(std::meta::enumerators_of(^^TokenType)).size();
+namespace {
 
-template <typename Enum, std::size_t... Is>
-constexpr std::array<std::pair<TokenType, std::string_view>, numberOfTokenTypes>
-getTokenTypeNames(std::index_sequence<Is...>) {
+template <typename Enum>
+constexpr size_t enumeratorCount =
+    std::define_static_array(std::meta::enumerators_of(^^Enum)).size();
+
+template <typename Enum, std::size_t... Indices>
+constexpr std::array<std::pair<Enum, std::string_view>, enumeratorCount<Enum>>
+buildEnumNames(std::index_sequence<Indices...>) {
   constexpr auto enumerators =
       std::define_static_array(std::meta::enumerators_of(^^Enum));
-  return std::array{
-      std::make_pair([:enumerators[Is]:], std::meta::identifier_of(
-                                              enumerators[Is]))...};
-};
-
-constexpr auto tokenTypeNames = getTokenTypeNames<TokenType>(
-    std::make_index_sequence<numberOfTokenTypes>());
-
-const std::string_view getTokenTypeName(TokenType type) {
-  const auto iter = std::ranges::find_if(
-      tokenTypeNames.begin(), tokenTypeNames.end(),
-      [type](std::pair<TokenType, std::string_view> typewithname) {
-        if (typewithname.first == type) {
-          return true;
-        }
-        return false;
-      });
-  return (*iter).second;
+  return std::array{std::make_pair(
+      [:enumerators[Indices]:], std::meta::identifier_of(enumerators[Indices]))...};
 }
 
-int main() {
-  std::filesystem::path demosPath = std::filesystem::absolute("../demos/");
+constexpr auto tokenTypeNames = buildEnumNames<TokenType>(
+    std::make_index_sequence<enumeratorCount<TokenType>>());
 
-  if (!std::filesystem::exists(demosPath)) {
+[[nodiscard]] constexpr std::string_view tokenTypeToName(TokenType tokenType) {
+  const auto iter = std::ranges::find_if(
+      tokenTypeNames,
+      [tokenType](const auto &entry) { return entry.first == tokenType; });
+  return iter != tokenTypeNames.end() ? iter->second : std::string_view{"UNKNOWN"};
+}
+
+[[nodiscard]] std::filesystem::path findDemosDirectory() {
+  for (const auto *candidate : {"../demos/", "demos/"}) {
+    auto path = std::filesystem::absolute(candidate);
+    if (std::filesystem::exists(path)) {
+      return path;
+    }
+  }
+  return {};
+}
+
+[[nodiscard]] std::string readFileContents(const std::filesystem::path &path) {
+  std::ifstream fileStream(path);
+  std::ostringstream buffer;
+  buffer << fileStream.rdbuf();
+  return buffer.str();
+}
+
+} // namespace
+
+int main() {
+  const std::filesystem::path demosDirectory = findDemosDirectory();
+  if (demosDirectory.empty()) {
     std::println(stderr, "Could not locate demos directory.");
     return 1;
   }
 
-  for (const auto &directoryEntry :
-       std::filesystem::directory_iterator{demosPath}) {
-    if (std::filesystem::is_regular_file(directoryEntry)) {
+  constexpr bool shouldPrintLexerTokens = false;
 
-      std::string fileContents{};
-      std::string line{};
-      std::ifstream file(directoryEntry.path());
-      while (std::getline(file, line)) {
-        fileContents += line + '\n';
-      }
+  for (const auto &demoDirectoryEntry :
+       std::filesystem::directory_iterator{demosDirectory}) {
+    if (!std::filesystem::is_regular_file(demoDirectoryEntry)) {
+      std::println("Skipping {}:", demoDirectoryEntry.path().string());
+      continue;
+    }
 
-      std::println("File path: {}", directoryEntry.path().string());
-      Lexer lexer(fileContents);
-      const auto result = lexer.lex();
-      if (!result.has_value()) {
-        std::println("Lexical analysis failed for: {}\n",
-                     directoryEntry.path().filename().string());
-        continue;
-      }
+    const std::string sourceCode = readFileContents(demoDirectoryEntry.path());
+    std::println("File path: {}", demoDirectoryEntry.path().string());
 
-      const auto tokens = result->tokens;
-      const auto symbolTable = result->symTable;
-      for (size_t i = 0; i < tokens.size(); i++) {
-        std::println("[{}:{}] TYPE = {}", tokens[i].line, tokens[i].column,
-                     getTokenTypeName(tokens[i].type));
-        if (const auto iter = std::ranges::find(
-                LST::shouldAddLexemesToSymbolTable.begin(),
-                LST::shouldAddLexemesToSymbolTable.end(), tokens[i].type);
-            iter != LST::shouldAddLexemesToSymbolTable.end()) {
-          size_t index = tokens[i].index.value();
-          std::println("String from the symbol table = {}", symbolTable[index]);
+    Lexer lexer(sourceCode);
+    const auto lexResult = lexer.lex();
+    if (!lexResult.has_value()) {
+      std::println("Lexical analysis failed for: {}\n",
+                   demoDirectoryEntry.path().filename().string());
+      continue;
+    }
+
+    const auto &tokens = lexResult->tokens;
+    const auto &symbolTable = lexResult->symTable;
+    if (shouldPrintLexerTokens) {
+      for (const auto &token : tokens) {
+        std::println("[{}:{}] TYPE = {}", token.line, token.column,
+                     tokenTypeToName(token.type));
+        if (LST::storesLexemeInSymbolTable(token.type)) {
+          std::println("String from the symbol table = {}",
+                       symbolTable[token.index.value()]);
         }
       }
+    }
 
+    TDParser parser(tokens, symbolTable);
+    ProgramPtr parsedProgram = parser.parse();
+    if (!parsedProgram) {
+      std::println("Syntax analysis failed for: {}\n",
+                   demoDirectoryEntry.path().filename().string());
     } else {
-      std::println("Skipping {}:", directoryEntry.path().string());
+      std::println("Syntax tree for {}:",
+                   demoDirectoryEntry.path().filename().string());
+      PrettyPrintor prettyPrintor;
+      prettyPrintor.print(parsedProgram);
+      std::println("");
     }
   }
 

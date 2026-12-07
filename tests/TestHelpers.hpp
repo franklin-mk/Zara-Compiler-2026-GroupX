@@ -1,7 +1,7 @@
-#ifndef ZARA_TEST_HELPERS_HPP
-#define ZARA_TEST_HELPERS_HPP
+#ifndef TEST_HELPERS_HPP
+#define TEST_HELPERS_HPP
 
-#include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,14 +26,12 @@ struct ExpectedTokenLocation {
   size_t column;
 };
 
-inline bool storesLexemeInSymbolTable(TokenType type) {
-  return std::ranges::find(LST::shouldAddLexemesToSymbolTable.begin(),
-                           LST::shouldAddLexemesToSymbolTable.end(),
-                           type) != LST::shouldAddLexemesToSymbolTable.end();
-}
+namespace detail {
 
-inline void expectLexResult(std::string_view input,
-                            const std::vector<ExpectedToken> &expected) {
+template <typename ExpectedT>
+inline void verifyLexTokens(std::string_view input,
+                            const std::vector<ExpectedT> &expected,
+                            bool checkLocations) {
   testing::internal::CaptureStderr();
   Lexer lexer(input);
   const auto result = lexer.lex();
@@ -48,41 +46,50 @@ inline void expectLexResult(std::string_view input,
     const Token &tok = result->tokens[i];
     EXPECT_EQ(tok.type, expected[i].type);
 
-    if (storesLexemeInSymbolTable(tok.type)) {
+    if constexpr (requires { expected[i].line; expected[i].column; }) {
+      if (checkLocations) {
+        EXPECT_EQ(tok.line, expected[i].line);
+        EXPECT_EQ(tok.column, expected[i].column);
+      }
+    }
+
+    if (LST::storesLexemeInSymbolTable(tok.type)) {
       ASSERT_TRUE(tok.index.has_value());
       EXPECT_EQ(result->symTable[*tok.index], expected[i].lexeme);
     } else {
       EXPECT_FALSE(tok.index.has_value());
     }
   }
+}
+
+} // namespace detail
+
+inline void expectLexResult(std::string_view input,
+                            const std::vector<ExpectedToken> &expected) {
+  detail::verifyLexTokens(input, expected, false);
 }
 
 inline void expectLexLocations(
     std::string_view input,
     const std::vector<ExpectedTokenLocation> &expected) {
-  testing::internal::CaptureStderr();
-  Lexer lexer(input);
-  const auto result = lexer.lex();
-  const std::string stderrOutput = testing::internal::GetCapturedStderr();
+  detail::verifyLexTokens(input, expected, true);
+}
 
-  EXPECT_TRUE(stderrOutput.empty()) << "Unexpected stderr:\n" << stderrOutput;
-  ASSERT_TRUE(result.has_value());
-  ASSERT_EQ(result->tokens.size(), expected.size());
-
-  for (size_t i = 0; i < expected.size(); ++i) {
-    SCOPED_TRACE("Token index " + std::to_string(i));
-    const Token &tok = result->tokens[i];
-    EXPECT_EQ(tok.type, expected[i].type);
-    EXPECT_EQ(tok.line, expected[i].line);
-    EXPECT_EQ(tok.column, expected[i].column);
-
-    if (storesLexemeInSymbolTable(tok.type)) {
-      ASSERT_TRUE(tok.index.has_value());
-      EXPECT_EQ(result->symTable[*tok.index], expected[i].lexeme);
-    } else {
-      EXPECT_FALSE(tok.index.has_value());
+[[nodiscard]] inline std::string stripAnsiColorCodes(std::string_view rawText) {
+  std::string cleanedText;
+  cleanedText.reserve(rawText.size());
+  for (size_t charIndex = 0; charIndex < rawText.size(); ++charIndex) {
+    if (rawText[charIndex] == '\033' && charIndex + 1 < rawText.size() &&
+        rawText[charIndex + 1] == '[') {
+      const size_t sequenceEndIndex = rawText.find('m', charIndex + 2);
+      if (sequenceEndIndex != std::string_view::npos) {
+        charIndex = sequenceEndIndex;
+        continue;
+      }
     }
+    cleanedText += rawText[charIndex];
   }
+  return cleanedText;
 }
 
 inline void expectLexError(std::string_view input,
@@ -93,9 +100,9 @@ inline void expectLexError(std::string_view input,
   const std::string stderrOutput = testing::internal::GetCapturedStderr();
 
   EXPECT_FALSE(result.has_value());
-  EXPECT_EQ(stderrOutput, expectedStderr);
+  EXPECT_EQ(stripAnsiColorCodes(stderrOutput), expectedStderr);
 }
 
 } // namespace zara_test
 
-#endif // ZARA_TEST_HELPERS_HPP
+#endif // TEST_HELPERS_HPP

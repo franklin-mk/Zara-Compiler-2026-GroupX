@@ -1,9 +1,10 @@
 #ifndef TOKEN_HPP
 #define TOKEN_HPP
 
+#include <cstddef>
 #include <optional>
 
-#include "./TokenType.hpp"
+#include "TokenType.hpp"
 
 struct Token {
   TokenType type;

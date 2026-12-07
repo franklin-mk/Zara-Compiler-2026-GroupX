@@ -1,19 +1,19 @@
 #include "SymbolTable.hpp"
-#include <algorithm>
 
-size_t SymbolTable::add(const std::string str) {
-  auto iter = std::ranges::find(lexemes.begin(), lexemes.end(), str);
-  // The str was not found
+#include <algorithm>
+#include <iterator>
+
+size_t SymbolTable::add(std::string_view str) {
+  auto iter = std::ranges::find(lexemes, str);
   if (iter == lexemes.end()) {
-    lexemes.push_back(str);
+    lexemes.emplace_back(str);
     return lexemes.size() - 1;
   }
-  return std::distance(lexemes.begin(), iter);
+  return static_cast<size_t>(std::distance(lexemes.begin(), iter));
 }
 
-bool SymbolTable::update(const std::string oldStr, const std::string newStr) {
-  auto iter = std::ranges::find(lexemes.begin(), lexemes.end(), oldStr);
-  // The oldStr was not found and thus cant update it
+bool SymbolTable::update(std::string_view oldStr, std::string_view newStr) {
+  auto iter = std::ranges::find(lexemes, oldStr);
   if (iter == lexemes.end()) {
     return false;
   }
@@ -21,9 +21,10 @@ bool SymbolTable::update(const std::string oldStr, const std::string newStr) {
   return true;
 }
 
-bool SymbolTable::exists(const std::string str) const {
-  return std::ranges::find(lexemes.begin(), lexemes.end(), str) !=
-         lexemes.end();
+bool SymbolTable::exists(std::string_view str) const {
+  return std::ranges::find(lexemes, str) != lexemes.end();
 }
 
-std::string SymbolTable::operator[](size_t index) const { return lexemes[index]; }
+const std::string &SymbolTable::operator[](size_t index) const {
+  return lexemes[index];
+}

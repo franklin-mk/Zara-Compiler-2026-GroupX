@@ -72,6 +72,22 @@ TEST(LexerLocationTest, TracksPositionsAcrossComments) {
                      });
 }
 
+TEST(LexerLocationTest, TracksPositionsAcrossMultilineComments) {
+  const std::string input =
+      "/* line 1\n"
+      "   line 2 * still comment\r\n"
+      "   end */ int /* mid */ x = 42;/* trailing */";
+  expectLexLocations(input,
+                     {
+                         {TokenType::INTEGERKW, "", 3, 11},
+                         {TokenType::IDENTIFIER, "x", 3, 25},
+                         {TokenType::ASSIGNMENT, "", 3, 27},
+                         {TokenType::INTEGERLIT, "42", 3, 29},
+                         {TokenType::SEMICOLON, "", 3, 31},
+                         {TokenType::ENDOFFILE, "", 3, 46},
+                     });
+}
+
 TEST(LexerLocationTest, TracksStringOpeningPositionAndFollowingTokens) {
   // String starts at 1:12, contains 2-char escape sequences \" and \n, ends at 1:20,
   // so ';' begins at 1:21.

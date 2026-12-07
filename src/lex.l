@@ -17,6 +17,7 @@
 
 %option c++ noyywrap yyclass="Lexer"
 %x STRING_STATE
+%x COMMENT_STATE
 
 DIGIT       [0-9]
 IDENTIFIER  [a-zA-Z_][a-zA-Z0-9_]*
@@ -28,6 +29,23 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 
 [ \t\r\n]+      { /* Whitespace handled in YY_USER_ACTION */ }
 "//".*          { /* Single-line comment */ }
+"/*"            {
+  commentStartLine_ = tokenLine_;
+  commentStartColumn_ = tokenColumn_;
+  BEGIN(COMMENT_STATE);
+}
+
+<COMMENT_STATE>"*/"     { BEGIN(INITIAL); }
+<COMMENT_STATE>\n       { /* Line and column updated in YY_USER_ACTION */ }
+<COMMENT_STATE>[^*\n]+  { /* Consume multiline comment body */ }
+<COMMENT_STATE>"*"      { /* Consume '*' not closing comment */ }
+<COMMENT_STATE><<EOF>>  {
+  reportErrorAt(commentStartLine_, commentStartColumn_,
+                "Unclosed multiline comment");
+  BEGIN(INITIAL);
+  addToken(TokenType::ENDOFFILE);
+  return 0;
+}
 
 "string"        { addToken(TokenType::STRINGKW); return 1; }
 "float"         { addToken(TokenType::FLOATKW); return 1; }
@@ -64,9 +82,10 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 "]"             { addToken(TokenType::RIGHTBRACKET); return 1; }
 
 {BAD_FLOAT}     {
-  logError(std::format(
-      "[{}:{}] Extraneous '.' used in definition of the floating point number: {}",
-      tokenLine_, tokenColumn_, YYText()));
+  reportErrorAt(
+      tokenLine_, tokenColumn_,
+      std::format("Extraneous '.' used in definition of the floating point number: {}",
+                  YYText()));
   return 1;
 }
 
@@ -92,27 +111,15 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 <STRING_STATE>\\t       { stringBuffer_ += '\t'; }
 <STRING_STATE>\\r       { stringBuffer_ += '\r'; }
 <STRING_STATE>\\.       {
-  logError(std::format("At line {}, column {}: Unsupported escape sequence: {}",
-                       tokenLine_, tokenColumn_, YYText()));
+  reportErrorAt(tokenLine_, tokenColumn_,
+                std::format("Unsupported escape sequence: {}", YYText()));
 }
-<STRING_STATE>\\\n      {
-  logError(std::format("At line {}, column {}: Unclosed string literal",
-                       stringStartLine_, stringStartColumn_));
-  BEGIN(INITIAL);
-}
-<STRING_STATE>\\        {
-  logError(std::format("At line {}, column {}: Unclosed string literal",
-                       stringStartLine_, stringStartColumn_));
-  BEGIN(INITIAL);
-}
-<STRING_STATE>\n        {
-  logError(std::format("At line {}, column {}: Unclosed string literal",
-                       stringStartLine_, stringStartColumn_));
+<STRING_STATE>\\\n|\\|\n {
+  reportErrorAt(stringStartLine_, stringStartColumn_, "Unclosed string literal");
   BEGIN(INITIAL);
 }
 <STRING_STATE><<EOF>>   {
-  logError(std::format("At line {}, column {}: Unclosed string literal",
-                       stringStartLine_, stringStartColumn_));
+  reportErrorAt(stringStartLine_, stringStartColumn_, "Unclosed string literal");
   BEGIN(INITIAL);
   addToken(TokenType::ENDOFFILE);
   return 0;
@@ -125,8 +132,8 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 }
 
 .               {
-  logError(std::format("At line {}, column {}: Unsupported character: {}",
-                       tokenLine_, tokenColumn_, YYText()));
+  reportErrorAt(tokenLine_, tokenColumn_,
+                std::format("Unsupported character: {}", YYText()));
   return 1;
 }
 

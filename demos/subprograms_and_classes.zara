@@ -1,0 +1,37 @@
+// Demonstrates subprograms, classes, inheritance, member access, and object instantiation
+
+class Shape {
+  float area;
+
+  function init(float initialArea) {
+    this.area = initialArea;
+  }
+
+  function float getArea() {
+    return this.area;
+  }
+}
+
+class Rectangle extends Shape {
+  float width;
+  float height;
+
+  function initRect(float w, float h) {
+    this.width = w;
+    this.height = h;
+    this.area = w * h;
+  }
+}
+
+function int factorial(int n) {
+  if (n == 0) {
+    return 1;
+  }
+  return n * factorial(n - 1);
+}
+
+Rectangle rect = new Rectangle();
+rect.initRect(4.5, 2.0);
+float rectArea = rect.getArea();
+int fact5 = factorial(5);
+stack history = new stack();

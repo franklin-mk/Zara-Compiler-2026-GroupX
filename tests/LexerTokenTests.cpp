@@ -229,6 +229,75 @@ TEST(LexerTokenTest, SkipsSingleLineCommentsIncludingAtEof) {
                          });
 }
 
+TEST(LexerTokenTest, SkipsMultilineCommentsAcrossTokensAndLines) {
+  const std::string input =
+      "/**/ /* single line */\n"
+      "/*\n"
+      " * Multi-line comment with \"unclosed string, @#$, 1.2.3, // nested\n"
+      " * and keywords: int float class return\n"
+      " */\n"
+      "int /* inline */ a /* between */ = /* expr */ 10 /* end */;\n"
+      "/*** extra stars ** inside ***/";
+  expectLexResult(input, {
+                             {TokenType::INTEGERKW},
+                             {TokenType::IDENTIFIER, "a"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::INTEGERLIT, "10"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::ENDOFFILE},
+                         });
+}
+
+TEST(LexerTokenTest, HandlesMultilineCommentsWithDivisionAndStrings) {
+  const std::string input =
+      "int x = a / b;\n"
+      "int y = a/*comment*/+b;\n"
+      "int z = a/*/hidden*/ / c;\n"
+      "string s = \"/* not a comment */\";\n"
+      "// /* single line comment suppresses multiline start\n"
+      "int ok = 1;\n"
+      "/* non-nesting /* closes at first */ int after = 2;";
+  expectLexResult(input, {
+                             {TokenType::INTEGERKW},
+                             {TokenType::IDENTIFIER, "x"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::IDENTIFIER, "a"},
+                             {TokenType::DIVISION},
+                             {TokenType::IDENTIFIER, "b"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::INTEGERKW},
+                             {TokenType::IDENTIFIER, "y"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::IDENTIFIER, "a"},
+                             {TokenType::ADDITION},
+                             {TokenType::IDENTIFIER, "b"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::INTEGERKW},
+                             {TokenType::IDENTIFIER, "z"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::IDENTIFIER, "a"},
+                             {TokenType::DIVISION},
+                             {TokenType::IDENTIFIER, "c"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::STRINGKW},
+                             {TokenType::IDENTIFIER, "s"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::STRINGLIT, "/* not a comment */"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::INTEGERKW},
+                             {TokenType::IDENTIFIER, "ok"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::INTEGERLIT, "1"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::INTEGERKW},
+                             {TokenType::IDENTIFIER, "after"},
+                             {TokenType::ASSIGNMENT},
+                             {TokenType::INTEGERLIT, "2"},
+                             {TokenType::SEMICOLON},
+                             {TokenType::ENDOFFILE},
+                         });
+}
+
 TEST(LexerTokenTest, TokenizesRealisticZaraProgram) {
   const std::string input = R"(
 class Point extends Base {

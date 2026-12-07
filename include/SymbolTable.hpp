@@ -1,16 +1,16 @@
 #ifndef SYMBOLTABLE_HPP
 #define SYMBOLTABLE_HPP
 
-#include "LexemeToSymbolTable.hpp"
-#include "TokenType.hpp"
-
+#include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
+
 struct SymbolTable {
-  [[nodiscard]] size_t add(const std::string str);
-  [[nodiscard]] bool update(const std::string oldStr, const std::string newStr);
-  [[nodiscard]] bool exists(const std::string str) const;
-  [[nodiscard]] std::string operator[](const size_t index) const;
+  [[nodiscard]] size_t add(std::string_view str);
+  [[nodiscard]] bool update(std::string_view oldStr, std::string_view newStr);
+  [[nodiscard]] bool exists(std::string_view str) const;
+  [[nodiscard]] const std::string &operator[](size_t index) const;
 
 private:
   std::vector<std::string> lexemes;
