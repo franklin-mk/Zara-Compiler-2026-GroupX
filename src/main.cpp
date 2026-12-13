@@ -52,18 +52,21 @@ constexpr std::array<std::pair<Enum, std::string_view>, enumeratorCount<Enum>>
 buildEnumNames(std::index_sequence<Indices...>) {
   constexpr auto enumerators =
       std::define_static_array(std::meta::enumerators_of(^^Enum));
-  return std::array{std::make_pair(
-      [:enumerators[Indices]:], std::meta::identifier_of(enumerators[Indices]))...};
+  return std::array{
+      std::make_pair([:enumerators[Indices]:], std::meta::identifier_of(
+                                                   enumerators[Indices]))...};
 }
 
 constexpr auto tokenTypeNames = buildEnumNames<TokenType>(
     std::make_index_sequence<enumeratorCount<TokenType>>());
 
 [[nodiscard]] constexpr std::string_view tokenTypeToName(TokenType tokenType) {
-  const auto iter = std::ranges::find_if(
-      tokenTypeNames,
-      [tokenType](const auto &entry) { return entry.first == tokenType; });
-  return iter != tokenTypeNames.end() ? iter->second : std::string_view{"UNKNOWN"};
+  const auto iter =
+      std::ranges::find_if(tokenTypeNames, [tokenType](const auto &entry) {
+        return entry.first == tokenType;
+      });
+  return iter != tokenTypeNames.end() ? iter->second
+                                      : std::string_view{"UNKNOWN"};
 }
 
 [[nodiscard]] std::filesystem::path findDemosDirectory() {

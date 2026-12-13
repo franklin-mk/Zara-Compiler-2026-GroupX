@@ -9,3 +9,5 @@
 + Accept source-file paths as command-line arguments instead of only scanning
    `demos/`.
 + Add more demo programs covering the full grammar.
+
++ Actually, assignment is left-associative, should fix that

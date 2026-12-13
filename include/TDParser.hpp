@@ -47,7 +47,8 @@ private:
   [[nodiscard]] std::string_view typeKeywordToString(TokenType tokenType) const;
   [[nodiscard]] std::string resolveTokenLexeme(const Token &token) const;
   [[nodiscard]] bool startsVariableDeclaration() const;
-  [[nodiscard]] bool isAssignableTarget(const zara::ast::Expr *expression) const;
+  [[nodiscard]] bool
+  isAssignableTarget(const zara::ast::Expr *expression) const;
   [[nodiscard]] bool
   isCallableExpression(const zara::ast::Expr *expression) const;
   [[nodiscard]] bool
@@ -71,12 +72,13 @@ private:
   [[nodiscard]] zara::ast::StmtPtr parseReturnStatement();
   [[nodiscard]] std::optional<zara::ast::BlockStmt> parseBlockStatement();
   [[nodiscard]] zara::ast::StmtPtr parseExpressionStatement();
-
-  [[nodiscard]] zara::ast::ExprPtr parseLeftAssociativeBinary(
-      ExprParserFn parseOperand, std::initializer_list<TokenType> operatorTokens);
-  [[nodiscard]] bool parseCommaSeparatedExpressions(
-      TokenType closingToken, std::string_view missingClosingMessage,
-      std::vector<zara::ast::ExprPtr> &elements);
+  [[nodiscard]] zara::ast::ExprPtr
+  parseLeftAssociativeBinary(ExprParserFn parseOperand,
+                             std::initializer_list<TokenType> operatorTokens);
+  [[nodiscard]] bool
+  parseCommaSeparatedExpressions(TokenType closingToken,
+                                 std::string_view missingClosingMessage,
+                                 std::vector<zara::ast::ExprPtr> &elements);
 
   [[nodiscard]] zara::ast::ExprPtr parseExpression();
   [[nodiscard]] zara::ast::ExprPtr parseAssignment();

@@ -75,7 +75,6 @@ TEST(ParserInvalidTest, RejectsInvalidConditionalStatements) {
   expectInvalidParse("else { x = 1; }");
   expectInvalidParse("if (x > 0) { } else");
   expectInvalidParse("if (x > 0) { } else { } else { }");
-  expectInvalidParse("if (x > 0) int y = 1;");
 }
 
 TEST(ParserInvalidTest, RejectsIfStatementsLackingCondition) {

@@ -40,7 +40,6 @@ function(zara_set_warning_options target scope)
   endif()
 endfunction()
 
-# Flex lexer generation (explicitly uses src/lex.l, not src/lexer.l)
 find_package(FLEX REQUIRED)
 flex_target(ZaraLexer
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lex.l"
