@@ -178,16 +178,17 @@ program_item:
   ;
 
 block_item:
-    variable_declaration {
-      $$ = makeStatement<VarDeclStmt>($1.line, $1.column, std::move($1));
-    }
-  | statement {
+  statement {
       $$ = std::move($1);
     }
   ;
 
 statement:
-    if_statement { $$ = std::move($1); }
+     variable_declaration {
+        $$ = makeStatement<VarDeclStmt>(
+            $1.line, $1.column, std::move($1));
+      }
+  |  if_statement { $$ = std::move($1); }
   | for_statement { $$ = std::move($1); }
   | while_statement { $$ = std::move($1); }
   | do_while_statement { $$ = std::move($1); }
