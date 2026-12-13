@@ -3,11 +3,13 @@
 #include <filesystem>
 #include <fstream>
 #include <meta>
+#include <optional>
 #include <print>
 #include <sstream>
 #include <string>
 #include <string_view>
 
+#include "BUParser.hpp"
 #include "LexemeToSymbolTable.hpp"
 #include "Lexer.hpp"
 #include "Parser/PrettyPrintor.hpp"
@@ -15,6 +17,31 @@
 #include "TokenType.hpp"
 
 namespace {
+
+enum class ParserChoice {
+  TopDown,
+  BottomUp,
+};
+
+[[nodiscard]] std::optional<ParserChoice>
+resolveParserChoice(int argumentCount, char *argumentValues[]) {
+  ParserChoice parserChoice = ParserChoice::BottomUp;
+  for (int argumentIndex = 1; argumentIndex < argumentCount; ++argumentIndex) {
+    const std::string_view argument(argumentValues[argumentIndex]);
+    if (argument == "--parser=td") {
+      parserChoice = ParserChoice::TopDown;
+    } else if (argument == "--parser=bu") {
+      parserChoice = ParserChoice::BottomUp;
+    } else {
+      std::println(stderr,
+                   "Unknown argument: {}. Usage: zara_compiler "
+                   "[--parser=td|--parser=bu]",
+                   argument);
+      return std::nullopt;
+    }
+  }
+  return parserChoice;
+}
 
 template <typename Enum>
 constexpr size_t enumeratorCount =
@@ -58,7 +85,13 @@ constexpr auto tokenTypeNames = buildEnumNames<TokenType>(
 
 } // namespace
 
-int main() {
+int main(int argumentCount, char *argumentValues[]) {
+  const std::optional<ParserChoice> parserChoice =
+      resolveParserChoice(argumentCount, argumentValues);
+  if (!parserChoice.has_value()) {
+    return 2;
+  }
+
   const std::filesystem::path demosDirectory = findDemosDirectory();
   if (demosDirectory.empty()) {
     std::println(stderr, "Could not locate demos directory.");
@@ -98,17 +131,26 @@ int main() {
       }
     }
 
-    TDParser parser(tokens, symbolTable);
-    ProgramPtr parsedProgram = parser.parse();
-    if (!parsedProgram) {
-      std::println("Syntax analysis failed for: {}\n",
-                   demoDirectoryEntry.path().filename().string());
-    } else {
+    const auto printParseResult = [&demoDirectoryEntry](auto &parser) {
+      ProgramPtr parsedProgram = parser.parse();
+      if (!parsedProgram) {
+        std::println("Syntax analysis failed for: {}\n",
+                     demoDirectoryEntry.path().filename().string());
+        return;
+      }
       std::println("Syntax tree for {}:",
                    demoDirectoryEntry.path().filename().string());
       PrettyPrintor prettyPrintor;
       prettyPrintor.print(parsedProgram);
       std::println("");
+    };
+
+    if (*parserChoice == ParserChoice::TopDown) {
+      TDParser parser(tokens, symbolTable);
+      printParseResult(parser);
+    } else {
+      BUParser parser(tokens, symbolTable);
+      printParseResult(parser);
     }
   }
 
