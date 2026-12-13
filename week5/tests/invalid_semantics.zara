@@ -1,0 +1,33 @@
+// Invalid Zara Program testing all semantic error categories
+
+Integer x = 10;
+Integer x = 20;                     // 1. Duplicate variable in same scope
+
+String msg = "Hello";
+Integer badAssign = msg;            // 2. Type mismatch in initialization
+x = 3.14;                           // 3. Float -> Integer narrowing rejected
+Float badArith = msg * 5;           // 4. Arithmetic on String
+
+func Integer addScaled(Integer a, Float b) {
+    return "wrong_return_type";     // 5. Function return type mismatch
+}
+
+func Void testErrors() {
+    undeclaredVar = 42;             // 6. Undeclared variable access
+
+    Integer res1 = addScaled(10);           // 7a. Wrong argument count
+    Integer res2 = addScaled("bad", 2.5);   // 7b. Wrong argument type
+
+    Array<Integer> nums[4];
+    nums[1.5] = 10;                 // 8a. Array non-integer index
+    nums[0] = "not_an_int";         // 8b. Array element type mismatch
+
+    Stack<String> names;
+    names.push(999);                // 9. Stack element type mismatch on push
+
+    if (1) {
+        Integer innerOnly = 50;
+    }
+    innerOnly = 60;                 // 10. Out-of-scope variable access
+    return;
+}
