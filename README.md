@@ -1,8 +1,9 @@
 # Zara Compiler Front End
 
 A front end for the Zara programming language, built for CCS 3207. The project
-now covers the first four milestones: the lexer, the lexeme intern table, the
-hand-written top-down parser, and an equivalent GNU Bison bottom-up parser.
+now covers the first five milestones: the lexer, the lexeme intern table, the
+hand-written top-down parser, an equivalent GNU Bison bottom-up parser, and
+an initial AST-based semantic analyzer.
 
 ## Pipeline
 
@@ -15,9 +16,11 @@ source text
     -> PrettyPrintor
 ```
 
-There is no semantic analysis or code generation yet. Both parsers build the
-same AST and produce the same diagnostics through
-`zara::diagnostics::printError`.
+Both parsers build the same AST and produce diagnostics through
+`zara::diagnostics::printError`. The semantic pass (`SemanticAnalyzer`) runs
+after parsing and reports issues such as undeclared identifiers,
+redeclarations, type mismatches, invalid conditions, bad calls/arguments, and
+invalid return/index usage.
 
 ## Supported language
 
@@ -124,11 +127,31 @@ tests, which also compare their pretty-printed ASTs.
 - Bison syntax errors carry the lookahead token's location and are reported as
   `At line L, column C: message`.
 
+## Week 5 notes (semantic analysis)
+
+- `include/SemanticAnalyzer.hpp` / `src/SemanticAnalyzer.cpp` implement an
+  AST walk that builds scoped symbol tables and performs basic type checks.
+- The driver runs semantic analysis after a successful parse and reports
+  semantic diagnostics with source locations.
+- Current checks include undeclared identifiers, redeclarations in the same
+  scope, unknown type names, assignment/initializer type mismatches, numeric
+  operator checks, condition type checks, function call arity/type checks,
+  return-context/type checks, required returns in non-void functions, array
+  index/element checks, and stack `push`/`pop`/`peek` element checks.
+- Fields and methods of declared classes are resolved through inheritance;
+  `tests/SemanticAnalyzerTests.cpp` uses `tests/semantics/*.zara` fixtures to
+  verify the same diagnostics from both parser backends.
+
 ## Known limitations
 
-- No semantic analysis, type checking, scopes, or code generation.
-- The symbol table only interns lexemes; it does not store declaration
-  metadata.
+- There is no generic collection syntax; array/stack element types are inferred
+  from initializer lists or collection expressions and otherwise stay unknown.
+- Function overloading and constructor signatures are not modelled; `new C(...)`
+  is accepted only with no arguments for a class `C`.
+- Return completeness is syntactic (any `return` statement satisfies a
+  non-void function), not a full control-flow proof.
+- The symbol table still only interns lexemes for parsing; semantic symbols are
+  tracked separately during analysis.
 - The top-down parser performs synchronization and can report several errors in
   one run; the Bison parser uses the default aborting error recovery and
   reports the first syntax error.

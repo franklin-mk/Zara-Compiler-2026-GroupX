@@ -1,6 +1,7 @@
 # Things that are pending
 
-+ Add semantic analysis: type checking, declaration resolution, and scopes.
++ Expand semantic analysis: generics for collection element types, constructor
+   signatures, function overloads, and control-flow return completeness.
 + Replace the lexeme-only intern table with the typed/scoped symbol table
    described in the project specification.
 + Add intermediate representation generation and code generation.

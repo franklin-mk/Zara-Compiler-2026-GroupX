@@ -1,0 +1,52 @@
+// Adapted from the original Week 5 invalid_semantics.zara fixture to the
+// root-project grammar used by Weeks 1-4. Every reported error below maps to a
+// semantic category from the original fixture.
+
+int x = 10;
+int x = 20;                         // Duplicate declaration.
+
+string msg = "Hello";
+int badAssign = msg;                // Type mismatch in initialization.
+x = 3.14;                           // float -> int narrowing rejected.
+float badArith = msg * 5;           // Arithmetic on string.
+
+function int addScaled(int a, float b) {
+    return "wrong_return_type";     // Return type mismatch.
+}
+
+function testErrors() {
+    undeclaredVar = 42;             // Undeclared identifier.
+
+    int res1 = addScaled(10);       // Wrong argument count.
+    int res2 = addScaled("bad", 2.5); // Wrong argument type.
+
+    array nums = {1, 2, 3, 4};
+    nums[1.5] = 10;                 // Non-integer array index.
+    nums[0] = "not_an_int";         // Array element type mismatch.
+
+    stack names = {"a"};
+    names.push(999);                // Stack element type mismatch on push.
+    float popped = names.pop();     // Stack element type mismatch on pop.
+
+    if (1) {
+        int innerOnly = 50;
+    }
+    innerOnly = 60;                 // Use of identifier outside its scope.
+    return;
+}
+
+function int noReturn(int value) {
+    value = value + 1;              // Non-void function with no return.
+}
+
+class Calculator {
+    int precision = 2;
+
+    function int scale(int x) {
+        return x * precision;
+    }
+}
+
+Bogus missing;                      // Unknown type name.
+Calculator calc = new Calculator();
+int badMemberCall = calc.nope(1);   // Unknown class method.

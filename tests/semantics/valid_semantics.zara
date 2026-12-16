@@ -1,0 +1,50 @@
+// Adapted from the original Week 5 valid_semantics.zara fixture to the
+// root-project grammar used by Weeks 1-4.
+
+int globalCount = 10;
+float globalRate = 2.5;
+string banner = "Zara Compiler Week 5";
+
+array scores = {1, 2, 3, 4};
+stack history = {1.5};
+
+function float computeWeighted(int base, float multiplier) {
+    float result = base * multiplier - 1.5;
+    if (result > 10.0) {
+        float bonus = 5.0;
+        result = result / 2.0 - bonus;
+    } else {
+        result = 0.0;
+    }
+    return result;
+}
+
+function runPipeline() {
+    int i = 0;
+    for (i = 0; i > -5; i = i - 1) {
+        scores[0] = 100;
+    }
+
+    int counter = 3;
+    do {
+        history.push(12.5);
+        history.push(globalCount); // Valid int -> float widening.
+        counter = counter - 1;
+    } while (counter > 0);
+
+    float topVal = history.pop();
+    float finalScore = computeWeighted(scores[0], topVal);
+    return;
+}
+
+class Calculator {
+    int precision = 2;
+
+    function int scale(int x) {
+        return x * precision;
+    }
+}
+
+Calculator calculator = new Calculator();
+int scaled = calculator.scale(3);
+runPipeline();

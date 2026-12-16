@@ -13,6 +13,7 @@
 #include "LexemeToSymbolTable.hpp"
 #include "Lexer.hpp"
 #include "Parser/PrettyPrintor.hpp"
+#include "SemanticAnalyzer.hpp"
 #include "TDParser.hpp"
 #include "TokenType.hpp"
 
@@ -102,6 +103,7 @@ int main(int argumentCount, char *argumentValues[]) {
   }
 
   constexpr bool shouldPrintLexerTokens = false;
+  bool anySemanticErrors = false;
 
   for (const auto &demoDirectoryEntry :
        std::filesystem::directory_iterator{demosDirectory}) {
@@ -134,7 +136,7 @@ int main(int argumentCount, char *argumentValues[]) {
       }
     }
 
-    const auto printParseResult = [&demoDirectoryEntry](auto &parser) {
+    const auto processParseResult = [&](auto &parser) {
       ProgramPtr parsedProgram = parser.parse();
       if (!parsedProgram) {
         std::println("Syntax analysis failed for: {}\n",
@@ -145,17 +147,28 @@ int main(int argumentCount, char *argumentValues[]) {
                    demoDirectoryEntry.path().filename().string());
       PrettyPrintor prettyPrintor;
       prettyPrintor.print(parsedProgram);
-      std::println("");
+
+      zara::semantic::SemanticAnalyzer analyzer;
+      analyzer.analyze(*parsedProgram);
+      if (analyzer.hasErrors()) {
+        anySemanticErrors = true;
+        std::println("Semantic analysis failed for: {} ({} error(s))\n",
+                     demoDirectoryEntry.path().filename().string(),
+                     analyzer.errors().size());
+      } else {
+        std::println("Semantic analysis passed for: {}\n",
+                     demoDirectoryEntry.path().filename().string());
+      }
     };
 
     if (*parserChoice == ParserChoice::TopDown) {
       TDParser parser(tokens, symbolTable);
-      printParseResult(parser);
+      processParseResult(parser);
     } else {
       BUParser parser(tokens, symbolTable);
-      printParseResult(parser);
+      processParseResult(parser);
     }
   }
 
-  return 0;
+  return anySemanticErrors ? 1 : 0;
 }
