@@ -138,9 +138,6 @@ std::string statementToSExpression(const Stmt &statement) {
 }
 
 TEST(ParserASTTest, BuildsExactAstForExpressionsAndLocations) {
-  const std::string sourceCode =
-      "int x = 1 + 2 * 3;\n"
-      "x = -x + arr[0];\n";
   const std::string sourceCode = "int x = 1 + 2 * 3;\n"
                                  "x = -x + arr[0];\n";
   ProgramPtr parsedProgram = expectValidParse(sourceCode);
@@ -161,8 +158,6 @@ TEST(ParserASTTest, BuildsExactAstForExpressionsAndLocations) {
       std::get_if<BinaryExpr>(&variableDeclaration->initializer->node);
   ASSERT_NE(additionExpr, nullptr);
   EXPECT_EQ(additionExpr->operatorType, OperatorType::ADD);
-  const auto *leftLiteral =
-      std::get_if<LiteralExpr>(&additionExpr->left->node);
   const auto *leftLiteral = std::get_if<LiteralExpr>(&additionExpr->left->node);
   ASSERT_NE(leftLiteral, nullptr);
   EXPECT_EQ(leftLiteral->kind, LiteralKind::INT);
@@ -318,7 +313,6 @@ float d = v.dot(v);
             "(fn init (params (float px) (float py)) "
             "(block (expr (= (. this x) px)) (expr (= (. this y) py)))) "
             "(fn dot:float (params (Vector other)) "
-            "(block (return (+ (* (. this x) (. other x)) (* (. this y) (. other y))))))))");
             "(block (return (+ (* (. this x) (. other x)) (* (. this y) (. "
             "other y))))))))");
 

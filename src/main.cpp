@@ -9,9 +9,6 @@
 #include <string>
 #include <string_view>
 
-#include "LexemeToSymbolTable.hpp"
-#include "Lexer.hpp"
-#include "Parser/PrettyPrintor.hpp"
 #include "BUParser.hpp"
 #include "LexemeToSymbolTable.hpp"
 #include "Lexer.hpp"
@@ -56,8 +53,9 @@ constexpr std::array<std::pair<Enum, std::string_view>, enumeratorCount<Enum>>
 buildEnumNames(std::index_sequence<Indices...>) {
   constexpr auto enumerators =
       std::define_static_array(std::meta::enumerators_of(^^Enum));
-  return std::array{std::make_pair(
-      [:enumerators[Indices]:], std::meta::identifier_of(enumerators[Indices]))...};
+  return std::array{
+      std::make_pair([:enumerators[Indices]:], std::meta::identifier_of(
+                                                   enumerators[Indices]))...};
   return std::array{
       std::make_pair([:enumerators[Indices]:], std::meta::identifier_of(
                                                    enumerators[Indices]))...};
@@ -67,10 +65,6 @@ constexpr auto tokenTypeNames = buildEnumNames<TokenType>(
     std::make_index_sequence<enumeratorCount<TokenType>>());
 
 [[nodiscard]] constexpr std::string_view tokenTypeToName(TokenType tokenType) {
-  const auto iter = std::ranges::find_if(
-      tokenTypeNames,
-      [tokenType](const auto &entry) { return entry.first == tokenType; });
-  return iter != tokenTypeNames.end() ? iter->second : std::string_view{"UNKNOWN"};
   const auto iter =
       std::ranges::find_if(tokenTypeNames, [tokenType](const auto &entry) {
         return entry.first == tokenType;
@@ -98,7 +92,6 @@ constexpr auto tokenTypeNames = buildEnumNames<TokenType>(
 
 } // namespace
 
-int main() {
 int main(int argumentCount, char *argumentValues[]) {
   const std::optional<ParserChoice> parserChoice =
       resolveParserChoice(argumentCount, argumentValues);
@@ -152,22 +145,9 @@ int main(int argumentCount, char *argumentValues[]) {
       std::println("Syntax analysis failed for: {}\n",
                    demoDirectoryEntry.path().filename().string());
     } else {
-    const auto processParseResult = [&](auto &parser) {
-      ProgramPtr parsedProgram = parser.parse();
-      if (!parsedProgram) {
-        std::println("Syntax analysis failed for: {}\n",
-                     demoDirectoryEntry.path().filename().string());
-        return;
-      }
-      std::println("Syntax tree for {}:",
-                   demoDirectoryEntry.path().filename().string());
       PrettyPrintor prettyPrintor;
       prettyPrintor.print(parsedProgram);
       std::println("");
-    }
-  }
-
-  return 0;
 
       zara::semantic::SemanticAnalyzer analyzer;
       analyzer.analyze(*parsedProgram);
@@ -181,15 +161,6 @@ int main(int argumentCount, char *argumentValues[]) {
                      demoDirectoryEntry.path().filename().string());
       }
     };
-
-    if (*parserChoice == ParserChoice::TopDown) {
-      TDParser parser(tokens, symbolTable);
-      processParseResult(parser);
-    } else {
-      BUParser parser(tokens, symbolTable);
-      processParseResult(parser);
-    }
   }
-
   return anySemanticErrors ? 1 : 0;
 }

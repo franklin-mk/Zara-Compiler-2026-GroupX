@@ -61,11 +61,11 @@ if(NOT MSVC)
 endif()
 
 # Core compiler library (sources in src/, generated Flex scanner, headers in include/)
-  set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/BUParser.tab.cc"
+set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/BUParser.tab.cc"
     PROPERTIES COMPILE_OPTIONS
       "-Wno-sign-compare;-Wno-unused-parameter;-Wno-unused-function;-Wno-maybe-uninitialized;-Wno-unused-but-set-variable"
   )
-endif()
+
 
 # Core compiler library (sources in src/, generated Flex scanner and Bison
 # parser, headers in include/)

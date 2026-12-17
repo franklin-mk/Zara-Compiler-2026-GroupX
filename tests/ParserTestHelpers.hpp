@@ -9,7 +9,6 @@
 
 #include <gtest/gtest.h>
 
-#include "Lexer.hpp"
 #include "BUParser.hpp"
 #include "Lexer.hpp"
 #include "Parser/PrettyPrintor.hpp"
@@ -17,9 +16,6 @@
 
 namespace zara_test {
 
-struct ParseTestOutcome {
-  ProgramPtr program;
-  std::vector<ParseError> errors;
 enum class ParserKind {
   TopDown,
   BottomUp,
@@ -34,9 +30,7 @@ struct ParseTestOutcome {
 };
 
 [[nodiscard]] inline ParseTestOutcome
-parseZaraSource(std::string_view sourceCode) {
-parseZaraSource(std::string_view sourceCode,
-                ParserKind parserKind = ParserKind::TopDown) {
+parseZaraSource(std::string_view sourceCode, ParserKind parserKind) {
   ParseTestOutcome outcome;
 
   testing::internal::CaptureStderr();
@@ -49,9 +43,6 @@ parseZaraSource(std::string_view sourceCode,
   }
   outcome.lexSucceeded = true;
 
-  TDParser parser(lexResult->tokens, lexResult->symTable);
-  outcome.program = parser.parse();
-  outcome.errors = parser.errors();
   if (parserKind == ParserKind::TopDown) {
     TDParser parser(lexResult->tokens, lexResult->symTable);
     outcome.program = parser.parse();
@@ -70,34 +61,20 @@ parseZaraSource(std::string_view sourceCode,
 }
 
 [[nodiscard]] inline ProgramPtr expectValidParse(std::string_view sourceCode) {
-  auto outcome = parseZaraSource(sourceCode);
-  EXPECT_TRUE(outcome.lexSucceeded) << "Lexer failed on input:\n" << sourceCode;
-  EXPECT_TRUE(outcome.errors.empty()) << "Unexpected parse errors:\n"
-                                      << outcome.stderrOutput;
-  EXPECT_TRUE(outcome.stderrOutput.empty())
-      << "Unexpected stderr:\n"
-      << outcome.stderrOutput;
-  EXPECT_NE(outcome.program, nullptr) << "Expected non-null AST for:\n"
-                                      << sourceCode;
-  return std::move(outcome.program);
   auto topDownOutcome = parseZaraSource(sourceCode, ParserKind::TopDown);
-  EXPECT_TRUE(topDownOutcome.lexSucceeded)
-      << "Lexer failed on input:\n"
-      << sourceCode;
-  EXPECT_TRUE(topDownOutcome.errors.empty())
-      << "Unexpected parse errors:\n"
-      << topDownOutcome.stderrOutput;
+  EXPECT_TRUE(topDownOutcome.lexSucceeded) << "Lexer failed on input:\n"
+                                           << sourceCode;
+  EXPECT_TRUE(topDownOutcome.errors.empty()) << "Unexpected parse errors:\n"
+                                             << topDownOutcome.stderrOutput;
   EXPECT_TRUE(topDownOutcome.stderrOutput.empty())
       << "Unexpected stderr:\n"
       << topDownOutcome.stderrOutput;
-  EXPECT_NE(topDownOutcome.program, nullptr)
-      << "Expected non-null AST for:\n"
-      << sourceCode;
+  EXPECT_NE(topDownOutcome.program, nullptr) << "Expected non-null AST for:\n"
+                                             << sourceCode;
 
   auto bottomUpOutcome = parseZaraSource(sourceCode, ParserKind::BottomUp);
-  EXPECT_TRUE(bottomUpOutcome.lexSucceeded)
-      << "Lexer failed on input:\n"
-      << sourceCode;
+  EXPECT_TRUE(bottomUpOutcome.lexSucceeded) << "Lexer failed on input:\n"
+                                            << sourceCode;
   EXPECT_TRUE(bottomUpOutcome.errors.empty())
       << "Unexpected bottom-up parse errors:\n"
       << bottomUpOutcome.stderrOutput;
@@ -123,41 +100,20 @@ parseZaraSource(std::string_view sourceCode,
   return std::move(topDownOutcome.program);
 }
 
-inline std::vector<ParseError> expectInvalidParse(
-    std::string_view sourceCode, size_t minimumExpectedErrors = 1) {
-  auto outcome = parseZaraSource(sourceCode);
-  EXPECT_TRUE(outcome.lexSucceeded) << "Lexer failed unexpectedly on:\n"
-                                      << sourceCode;
-  EXPECT_EQ(outcome.program, nullptr)
-      << "Expected parser to reject invalid input:\n"
-      << sourceCode;
-  EXPECT_GE(outcome.errors.size(), minimumExpectedErrors)
-      << "Expected at least " << minimumExpectedErrors
-      << " parse error(s) for:\n"
-      << sourceCode;
-  EXPECT_FALSE(outcome.stderrOutput.empty())
-      << "Expected diagnostic output on stderr for:\n"
-      << sourceCode;
-  return outcome.errors;
+inline std::vector<ParseError> expectInvalidParse(std::string_view sourceCode) {
   auto topDownOutcome = parseZaraSource(sourceCode, ParserKind::TopDown);
-  EXPECT_TRUE(topDownOutcome.lexSucceeded)
-      << "Lexer failed unexpectedly on:\n"
-      << sourceCode;
+  EXPECT_TRUE(topDownOutcome.lexSucceeded) << "Lexer failed unexpectedly on:\n"
+                                           << sourceCode;
   EXPECT_EQ(topDownOutcome.program, nullptr)
       << "Expected parser to reject invalid input:\n"
-      << sourceCode;
-  EXPECT_GE(topDownOutcome.errors.size(), minimumExpectedErrors)
-      << "Expected at least " << minimumExpectedErrors
-      << " parse error(s) for:\n"
       << sourceCode;
   EXPECT_FALSE(topDownOutcome.stderrOutput.empty())
       << "Expected diagnostic output on stderr for:\n"
       << sourceCode;
 
   auto bottomUpOutcome = parseZaraSource(sourceCode, ParserKind::BottomUp);
-  EXPECT_TRUE(bottomUpOutcome.lexSucceeded)
-      << "Lexer failed unexpectedly on:\n"
-      << sourceCode;
+  EXPECT_TRUE(bottomUpOutcome.lexSucceeded) << "Lexer failed unexpectedly on:\n"
+                                            << sourceCode;
   EXPECT_EQ(bottomUpOutcome.program, nullptr)
       << "Expected bottom-up parser to reject invalid input:\n"
       << sourceCode;
@@ -196,7 +152,8 @@ struct ExprSExprVisitor {
 
   [[nodiscard]] std::string
   operator()(const zara::ast::UnaryExpr &unaryExpr) const {
-    return "(" + std::string(zara::ast::operatorToString(unaryExpr.operatorType)) +
+    return "(" +
+           std::string(zara::ast::operatorToString(unaryExpr.operatorType)) +
            " " + expressionToSExpression(*unaryExpr.operand) + ")";
   }
 

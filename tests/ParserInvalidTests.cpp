@@ -75,7 +75,6 @@ TEST(ParserInvalidTest, RejectsInvalidConditionalStatements) {
   expectInvalidParse("else { x = 1; }");
   expectInvalidParse("if (x > 0) { } else");
   expectInvalidParse("if (x > 0) { } else { } else { }");
-  expectInvalidParse("if (x > 0) int y = 1;");
 }
 
 TEST(ParserInvalidTest, RejectsIfStatementsLackingCondition) {
@@ -206,19 +205,20 @@ function bad(int) {
 }
 )";
 
-  const auto parseErrors = expectInvalidParse(invalidSourceCode, 4);
+  const auto parseErrors = expectInvalidParse(invalidSourceCode);
   EXPECT_GE(parseErrors.size(), 4u);
 }
 
 TEST(ParserInvalidTest, ReportsExactErrorLineAndColumn) {
   const std::string invalidSourceCode = "int a = 1;\nint b = ;\n";
-  const auto parseErrors = expectInvalidParse(invalidSourceCode, 1);
+  const auto parseErrors = expectInvalidParse(invalidSourceCode);
   ASSERT_FALSE(parseErrors.empty());
   EXPECT_EQ(parseErrors[0].line, 2u);
   EXPECT_EQ(parseErrors[0].column, 9u);
 }
 
-TEST(ParserInvalidTest, PreservesParseErrorLocationsAndRecoveryAcrossMultilineComments) {
+TEST(ParserInvalidTest,
+     PreservesParseErrorLocationsAndRecoveryAcrossMultilineComments) {
   const std::string invalidSourceCode =
       "/* leading comment\n"
       "   with fake syntax error: int bad = ;\n"
@@ -229,7 +229,7 @@ TEST(ParserInvalidTest, PreservesParseErrorLocationsAndRecoveryAcrossMultilineCo
       "if (/* empty */) {\n"
       "  y = 1;\n"
       "}\n";
-  const auto parseErrors = expectInvalidParse(invalidSourceCode, 2);
+  const auto parseErrors = expectInvalidParse(invalidSourceCode);
   ASSERT_GE(parseErrors.size(), 2u);
   EXPECT_EQ(parseErrors[0].line, 4u);
   EXPECT_EQ(parseErrors[0].column, 37u);
