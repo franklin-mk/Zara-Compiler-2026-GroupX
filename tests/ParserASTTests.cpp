@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include "Parser/AST.hpp"
 #include "ParserTestHelpers.hpp"
 
 namespace {
@@ -140,6 +141,8 @@ TEST(ParserASTTest, BuildsExactAstForExpressionsAndLocations) {
   const std::string sourceCode =
       "int x = 1 + 2 * 3;\n"
       "x = -x + arr[0];\n";
+  const std::string sourceCode = "int x = 1 + 2 * 3;\n"
+                                 "x = -x + arr[0];\n";
   ProgramPtr parsedProgram = expectValidParse(sourceCode);
   ASSERT_NE(parsedProgram, nullptr);
   ASSERT_EQ(parsedProgram->statements.size(), 2u);
@@ -160,6 +163,7 @@ TEST(ParserASTTest, BuildsExactAstForExpressionsAndLocations) {
   EXPECT_EQ(additionExpr->operatorType, OperatorType::ADD);
   const auto *leftLiteral =
       std::get_if<LiteralExpr>(&additionExpr->left->node);
+  const auto *leftLiteral = std::get_if<LiteralExpr>(&additionExpr->left->node);
   ASSERT_NE(leftLiteral, nullptr);
   EXPECT_EQ(leftLiteral->kind, LiteralKind::INT);
   EXPECT_EQ(leftLiteral->value, "1");
@@ -315,6 +319,8 @@ float d = v.dot(v);
             "(block (expr (= (. this x) px)) (expr (= (. this y) py)))) "
             "(fn dot:float (params (Vector other)) "
             "(block (return (+ (* (. this x) (. other x)) (* (. this y) (. other y))))))))");
+            "(block (return (+ (* (. this x) (. other x)) (* (. this y) (. "
+            "other y))))))))");
 
   EXPECT_EQ(statementToSExpression(*parsedProgram->statements[1]),
             "(var Vector v (new Vector 1.0 2.0))");
@@ -344,6 +350,25 @@ for (int i = 0; 3 > i; i = i + 1) {
             "(for (var int i 0) (> 3 i) (= i (+ i 1)) "
             "(block (while (> ([ nums i) 0) "
             "(block (expr (= ([ nums i) (- ([ nums i) 5)))))))");
+}
+
+TEST(ParserASTTest, HandlesIfStatementsWithoutBracesCorrectly) {
+  const std::string sourceCode = R"(
+      if(1 == 2)
+        int i = 1 + 2;
+        if(2 == 4)
+            int j = 1 + 3;
+        else
+            int k = 1 + 4;
+  )";
+  ProgramPtr parsedProgram = expectValidParse(sourceCode);
+  ASSERT_NE(parsedProgram, nullptr);
+  ASSERT_EQ(parsedProgram->statements.size(), 2u);
+
+  EXPECT_EQ(statementToSExpression(*parsedProgram->statements[0]),
+            "(if (== 1 2) (var int i (+ 1 2)))");
+  EXPECT_EQ(statementToSExpression(*parsedProgram->statements[1]),
+            "(if (== 2 4) (var int j (+ 1 3)) (var int k (+ 1 4)))");
 }
 
 } // namespace

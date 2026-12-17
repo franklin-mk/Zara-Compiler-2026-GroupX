@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <meta>
+#include <optional>
 #include <print>
 #include <sstream>
 #include <string>
@@ -11,10 +12,40 @@
 #include "LexemeToSymbolTable.hpp"
 #include "Lexer.hpp"
 #include "Parser/PrettyPrintor.hpp"
+#include "BUParser.hpp"
+#include "LexemeToSymbolTable.hpp"
+#include "Lexer.hpp"
+#include "Parser/PrettyPrintor.hpp"
+#include "SemanticAnalyzer.hpp"
 #include "TDParser.hpp"
 #include "TokenType.hpp"
 
 namespace {
+
+enum class ParserChoice {
+  TopDown,
+  BottomUp,
+};
+
+[[nodiscard]] std::optional<ParserChoice>
+resolveParserChoice(int argumentCount, char *argumentValues[]) {
+  ParserChoice parserChoice = ParserChoice::BottomUp;
+  for (int argumentIndex = 1; argumentIndex < argumentCount; ++argumentIndex) {
+    const std::string_view argument(argumentValues[argumentIndex]);
+    if (argument == "--parser=td") {
+      parserChoice = ParserChoice::TopDown;
+    } else if (argument == "--parser=bu") {
+      parserChoice = ParserChoice::BottomUp;
+    } else {
+      std::println(stderr,
+                   "Unknown argument: {}. Usage: zara_compiler "
+                   "[--parser=td|--parser=bu]",
+                   argument);
+      return std::nullopt;
+    }
+  }
+  return parserChoice;
+}
 
 template <typename Enum>
 constexpr size_t enumeratorCount =
@@ -27,6 +58,9 @@ buildEnumNames(std::index_sequence<Indices...>) {
       std::define_static_array(std::meta::enumerators_of(^^Enum));
   return std::array{std::make_pair(
       [:enumerators[Indices]:], std::meta::identifier_of(enumerators[Indices]))...};
+  return std::array{
+      std::make_pair([:enumerators[Indices]:], std::meta::identifier_of(
+                                                   enumerators[Indices]))...};
 }
 
 constexpr auto tokenTypeNames = buildEnumNames<TokenType>(
@@ -37,6 +71,12 @@ constexpr auto tokenTypeNames = buildEnumNames<TokenType>(
       tokenTypeNames,
       [tokenType](const auto &entry) { return entry.first == tokenType; });
   return iter != tokenTypeNames.end() ? iter->second : std::string_view{"UNKNOWN"};
+  const auto iter =
+      std::ranges::find_if(tokenTypeNames, [tokenType](const auto &entry) {
+        return entry.first == tokenType;
+      });
+  return iter != tokenTypeNames.end() ? iter->second
+                                      : std::string_view{"UNKNOWN"};
 }
 
 [[nodiscard]] std::filesystem::path findDemosDirectory() {
@@ -59,6 +99,13 @@ constexpr auto tokenTypeNames = buildEnumNames<TokenType>(
 } // namespace
 
 int main() {
+int main(int argumentCount, char *argumentValues[]) {
+  const std::optional<ParserChoice> parserChoice =
+      resolveParserChoice(argumentCount, argumentValues);
+  if (!parserChoice.has_value()) {
+    return 2;
+  }
+
   const std::filesystem::path demosDirectory = findDemosDirectory();
   if (demosDirectory.empty()) {
     std::println(stderr, "Could not locate demos directory.");
@@ -66,6 +113,7 @@ int main() {
   }
 
   constexpr bool shouldPrintLexerTokens = false;
+  bool anySemanticErrors = false;
 
   for (const auto &demoDirectoryEntry :
        std::filesystem::directory_iterator{demosDirectory}) {
@@ -104,6 +152,13 @@ int main() {
       std::println("Syntax analysis failed for: {}\n",
                    demoDirectoryEntry.path().filename().string());
     } else {
+    const auto processParseResult = [&](auto &parser) {
+      ProgramPtr parsedProgram = parser.parse();
+      if (!parsedProgram) {
+        std::println("Syntax analysis failed for: {}\n",
+                     demoDirectoryEntry.path().filename().string());
+        return;
+      }
       std::println("Syntax tree for {}:",
                    demoDirectoryEntry.path().filename().string());
       PrettyPrintor prettyPrintor;
@@ -113,4 +168,28 @@ int main() {
   }
 
   return 0;
+
+      zara::semantic::SemanticAnalyzer analyzer;
+      analyzer.analyze(*parsedProgram);
+      if (analyzer.hasErrors()) {
+        anySemanticErrors = true;
+        std::println("Semantic analysis failed for: {} ({} error(s))\n",
+                     demoDirectoryEntry.path().filename().string(),
+                     analyzer.errors().size());
+      } else {
+        std::println("Semantic analysis passed for: {}\n",
+                     demoDirectoryEntry.path().filename().string());
+      }
+    };
+
+    if (*parserChoice == ParserChoice::TopDown) {
+      TDParser parser(tokens, symbolTable);
+      processParseResult(parser);
+    } else {
+      BUParser parser(tokens, symbolTable);
+      processParseResult(parser);
+    }
+  }
+
+  return anySemanticErrors ? 1 : 0;
 }

@@ -6,6 +6,8 @@
 #include <utility>
 
 #include "Diagnostics.hpp"
+#include "Parser/AST.hpp"
+#include "TokenType.hpp"
 
 namespace {
 using namespace zara::ast;
@@ -29,6 +31,8 @@ constexpr std::array<std::pair<TokenType, std::string_view>, 5>
 constexpr std::array kStatementStartKeywords{
     TokenType::FOR, TokenType::IF, TokenType::WHILE, TokenType::DO,
     TokenType::RETURN,
+    TokenType::FOR, TokenType::IF,     TokenType::WHILE,
+    TokenType::DO,  TokenType::RETURN,
 };
 
 [[nodiscard]] OperatorType tokenToOperatorType(TokenType tokenType) {
@@ -232,6 +236,10 @@ std::string_view TDParser::typeKeywordToString(TokenType tokenType) const {
   const auto iter = std::ranges::find_if(
       kTypeKeywordNames,
       [tokenType](const auto &entry) { return entry.first == tokenType; });
+  const auto iter =
+      std::ranges::find_if(kTypeKeywordNames, [tokenType](const auto &entry) {
+        return entry.first == tokenType;
+      });
   return iter != kTypeKeywordNames.end() ? iter->second : std::string_view{};
 }
 
@@ -535,6 +543,7 @@ StmtPtr TDParser::parseIfStatement() {
   }
 
   StmtPtr thenBranch = parseStatement();
+  StmtPtr thenBranch = parseBlockItem();
   if (!thenBranch) {
     return nullptr;
   }
@@ -542,6 +551,7 @@ StmtPtr TDParser::parseIfStatement() {
   StmtPtr elseBranch = nullptr;
   if (matchToken(TokenType::ELSE)) {
     elseBranch = parseStatement();
+    elseBranch = parseBlockItem();
     if (!elseBranch) {
       return nullptr;
     }
@@ -563,6 +573,10 @@ StmtPtr TDParser::parseForStatement() {
     initializerStatement = startsVariableDeclaration()
                                ? wrapOptionalStatement(parseVariableDeclaration())
                                : parseExpressionStatement();
+    initializerStatement =
+        startsVariableDeclaration()
+            ? wrapOptionalStatement(parseVariableDeclaration())
+            : parseExpressionStatement();
     if (!initializerStatement) {
       return nullptr;
     }
@@ -626,6 +640,9 @@ StmtPtr TDParser::parseWhileStatement() {
                                   whileKeywordToken.column,
                                   std::move(conditionExpression),
                                   std::move(loopBody));
+  return makeStatement<WhileStmt>(
+      whileKeywordToken.line, whileKeywordToken.column,
+      std::move(conditionExpression), std::move(loopBody));
 }
 
 StmtPtr TDParser::parseDoWhileStatement() {
@@ -805,6 +822,7 @@ ExprPtr TDParser::parseMultiplicative() {
   return parseLeftAssociativeBinary(
       &TDParser::parseUnary,
       {TokenType::MULTIPLICATION, TokenType::DIVISION});
+      &TDParser::parseUnary, {TokenType::MULTIPLICATION, TokenType::DIVISION});
 }
 
 ExprPtr TDParser::parseUnary() {
@@ -883,6 +901,8 @@ ExprPtr TDParser::parsePostfix() {
 ExprPtr TDParser::parsePrimary() {
   if (matchAnyToken({TokenType::INTEGERLIT, TokenType::FLOATLIT,
                      TokenType::STRINGLIT})) {
+  if (matchAnyToken(
+          {TokenType::INTEGERLIT, TokenType::FLOATLIT, TokenType::STRINGLIT})) {
     const Token &literalToken = previousToken();
     return makeExpression<LiteralExpr>(literalToken.line, literalToken.column,
                                        tokenToLiteralKind(literalToken.type),
@@ -928,9 +948,13 @@ ExprPtr TDParser::parsePrimary() {
 ExprPtr TDParser::parseInitializerList() {
   const Token &leftBraceToken = previousToken();
   std::vector<ExprPtr> elements;
+<<<<<<< HEAD
   if (!parseCommaSeparatedExpressions(
           TokenType::RIGHTBRACE, "Expected '}' after initializer list.",
           elements)) {
+  if (!parseCommaSeparatedExpressions(TokenType::RIGHTBRACE,
+                                      "Expected '}' after initializer list.",
+                                      elements)) {
     return nullptr;
   }
 
@@ -954,6 +978,10 @@ ExprPtr TDParser::parseNewExpression() {
         newKeywordToken.line, newKeywordToken.column,
         std::move(*allocatedTypeName), std::move(constructorArguments), nullptr,
         false);
+    return makeExpression<NewExpr>(newKeywordToken.line, newKeywordToken.column,
+                                   std::move(*allocatedTypeName),
+                                   std::move(constructorArguments), nullptr,
+                                   false);
   }
 
   if (matchToken(TokenType::LEFTBRACKET)) {
@@ -969,6 +997,10 @@ ExprPtr TDParser::parseNewExpression() {
         newKeywordToken.line, newKeywordToken.column,
         std::move(*allocatedTypeName), std::vector<ExprPtr>{},
         std::move(arraySizeExpression), true);
+    return makeExpression<NewExpr>(newKeywordToken.line, newKeywordToken.column,
+                                   std::move(*allocatedTypeName),
+                                   std::vector<ExprPtr>{},
+                                   std::move(arraySizeExpression), true);
   }
 
   reportError(peekToken(),

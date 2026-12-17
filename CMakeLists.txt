@@ -40,11 +40,18 @@ function(zara_set_warning_options target scope)
   endif()
 endfunction()
 
-# Flex lexer generation (explicitly uses src/lex.l, not src/lexer.l)
+# Flex lexer generation
 find_package(FLEX REQUIRED)
 flex_target(ZaraLexer
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lex.l"
   "${CMAKE_CURRENT_BINARY_DIR}/lex.yy.cc"
+)
+
+# GNU Bison bottom-up parser generation
+find_package(BISON REQUIRED)
+bison_target(ZaraBison
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/BUParser.yy"
+  "${CMAKE_CURRENT_BINARY_DIR}/BUParser.tab.cc"
 )
 
 if(NOT MSVC)
@@ -54,12 +61,21 @@ if(NOT MSVC)
 endif()
 
 # Core compiler library (sources in src/, generated Flex scanner, headers in include/)
+  set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/BUParser.tab.cc"
+    PROPERTIES COMPILE_OPTIONS
+      "-Wno-sign-compare;-Wno-unused-parameter;-Wno-unused-function;-Wno-maybe-uninitialized;-Wno-unused-but-set-variable"
+  )
+endif()
+
+# Core compiler library (sources in src/, generated Flex scanner and Bison
+# parser, headers in include/)
 file(GLOB ZARA_LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(FILTER ZARA_LIB_SOURCES EXCLUDE REGEX ".*/main\\.cpp$")
 
 add_library(zara_compiler_lib
   ${ZARA_LIB_SOURCES}
   ${FLEX_ZaraLexer_OUTPUTS}
+  ${BISON_ZaraBison_OUTPUTS}
 )
 target_include_directories(zara_compiler_lib PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -74,6 +90,9 @@ zara_set_warning_options(zara_compiler_lib PRIVATE)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
   add_executable(zara_compiler "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
   target_link_libraries(zara_compiler PRIVATE zara_compiler_lib)
+  if(MINGW)
+    target_link_libraries(zara_compiler PRIVATE stdc++exp)
+  endif()
   zara_set_warning_options(zara_compiler PRIVATE)
 endif()
 
