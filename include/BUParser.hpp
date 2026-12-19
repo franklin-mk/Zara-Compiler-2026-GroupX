@@ -26,6 +26,12 @@ public:
   void reportError(size_t line, size_t column, std::string_view message);
   void appendTopLevelStatement(zara::ast::StmtPtr statement);
 
+  // Token context helpers (used by report_syntax_error).
+  [[nodiscard]] const Token &currentToken() const;
+  [[nodiscard]] const Token &previousToken() const;
+  [[nodiscard]] const Token &tokenAt(size_t index) const;
+  [[nodiscard]] size_t currentTokenIndex() const noexcept { return currentTokenIndex_; }
+
   [[nodiscard]] static bool
   isAssignableTarget(const zara::ast::Expr *expression);
   [[nodiscard]] static bool

@@ -139,8 +139,14 @@ int main(int argumentCount, char *argumentValues[]) {
       }
     }
 
-    TDParser parser(tokens, symbolTable);
-    ProgramPtr parsedProgram = parser.parse();
+    ProgramPtr parsedProgram;
+    if (parserChoice.value() == ParserChoice::TopDown) {
+      TDParser parser(tokens, symbolTable);
+      parsedProgram = parser.parse();
+    } else if (parserChoice.value() == ParserChoice::BottomUp) {
+      BUParser parser(tokens, symbolTable);
+      parsedProgram = parser.parse();
+    }
     if (!parsedProgram) {
       std::println("Syntax analysis failed for: {}\n",
                    demoDirectoryEntry.path().filename().string());

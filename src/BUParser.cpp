@@ -89,6 +89,29 @@ const Token &BUParser::advanceToken() {
   return token;
 }
 
+const Token &BUParser::currentToken() const {
+  if (currentTokenIndex_ >= tokens_.size()) {
+    return kEndOfFileSentinel;
+  }
+  return tokens_[currentTokenIndex_];
+}
+
+const Token &BUParser::previousToken() const {
+  if (tokens_.empty() || currentTokenIndex_ == 0) {
+    return kEndOfFileSentinel;
+  }
+  // currentTokenIndex_ points at the next token to deliver; previous delivered
+  // is currentTokenIndex_-1.
+  const size_t idx = currentTokenIndex_ - 1;
+  return idx < tokens_.size() ? tokens_[idx] : tokens_.back();
+}
+
+const Token &BUParser::tokenAt(size_t index) const {
+  if (index < tokens_.size())
+    return tokens_[index];
+  return kEndOfFileSentinel;
+}
+
 std::string BUParser::resolveTokenLexeme(const Token &token) const {
   if (token.index.has_value()) {
     return symbolTable_[*token.index];

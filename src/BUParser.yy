@@ -5,9 +5,9 @@
 %define api.parser.class {parser}
 %define api.value.type variant
 %define api.token.constructor
-%define parse.error detailed
+%define parse.error custom
 %locations
-
+%define parse.lac full
 %parse-param { ::BUParser& buParser }
 %lex-param { ::BUParser& buParser }
 
@@ -809,4 +809,363 @@ void parser::error(const location_type& errorLocation,
                        message);
 }
 
+void parser::report_syntax_error(const context& ctx) const {
+  // Produce the same messages as TDParser by mapping Bison's expected-token
+  // set and the lookahead token to TD's context-specific diagnostics.
+  const auto &loc = ctx.location();
+  const size_t line = static_cast<size_t>(loc.begin.line);
+  const size_t column = static_cast<size_t>(loc.begin.column);
+
+  const symbol_kind_type lookahead = ctx.token();
+  const size_t curIdx = buParser.currentTokenIndex();
+  // advanceToken() increments past non-EOF tokens, but not past EOF.
+  const bool lookaheadIsEof = (lookahead == symbol_kind::S_YYEOF);
+  const size_t lookaheadIdx = lookaheadIsEof ? curIdx : (curIdx > 0 ? curIdx - 1 : 0);
+  const TokenType prevType = (lookaheadIdx > 0) ? buParser.tokenAt(lookaheadIdx - 1).type : TokenType::ENDOFFILE;
+
+  enum { MAX_EXPECTED = 32 };
+  symbol_kind_type expected[MAX_EXPECTED];
+  const int n = ctx.expected_tokens(expected, MAX_EXPECTED);
+
+  auto expects = [&](symbol_kind_type kind) -> bool {
+    for (int i = 0; i < n; ++i)
+      if (expected[i] == kind)
+        return true;
+    return false;
+  };
+
+  auto isExprStart = [](symbol_kind_type kind) -> bool {
+    switch (kind) {
+    case symbol_kind::S_INTEGERLIT:
+    case symbol_kind::S_FLOATLIT:
+    case symbol_kind::S_STRINGLIT:
+    case symbol_kind::S_IDENTIFIER:
+    case symbol_kind::S_NEW:
+    case symbol_kind::S_THIS:
+    case symbol_kind::S_SUBTRACTION:
+    case symbol_kind::S_ADDITION:
+    case symbol_kind::S_LEFTPAREN:
+    case symbol_kind::S_LEFTBRACE:
+      return true;
+    default:
+      return false;
+    }
+  };
+
+  auto isTypeKind = [](symbol_kind_type kind) -> bool {
+    switch (kind) {
+    case symbol_kind::S_STRINGKW:
+    case symbol_kind::S_FLOATKW:
+    case symbol_kind::S_INTEGERKW:
+    case symbol_kind::S_ARRAYKW:
+    case symbol_kind::S_STACKKW:
+    case symbol_kind::S_IDENTIFIER:
+      return true;
+    default:
+      return false;
+    }
+  };
+
+  auto isTypeToken = [](TokenType t) -> bool {
+    switch (t) {
+    case TokenType::STRINGKW:
+    case TokenType::FLOATKW:
+    case TokenType::INTEGERKW:
+    case TokenType::ARRAYKW:
+    case TokenType::STACKKW:
+      return true;
+    default:
+      return false;
+    }
+  };
+
+  auto report = [&](std::string_view msg) {
+    buParser.reportError(line, column, msg);
+  };
+
+  int exprCount = 0;
+  int typeCount = 0;
+  for (int i = 0; i < n; ++i) {
+    if (isExprStart(expected[i]))
+      ++exprCount;
+    if (isTypeKind(expected[i]))
+      ++typeCount;
+  }
+  const bool expectsExpression = (exprCount >= 6) && !isExprStart(lookahead);
+  const bool expectsTypeName = (!expectsExpression && typeCount >= 5 && n <= 8);
+
+  // --- Expression expected ---
+  if (expectsExpression) {
+    // If '}' is also expected, this is likely a missing block terminator.
+    if (expects(symbol_kind::S_RIGHTBRACE) &&
+        (lookahead == symbol_kind::S_YYEOF || lookahead == symbol_kind::S_FUNCTION ||
+         lookahead == symbol_kind::S_CLASS)) {
+      report("Expected '}' after block.");
+      return;
+    }
+    report("Expected expression.");
+    return;
+  }
+
+  // --- Type name expected (e.g. "new ;" or "function ()" in some contexts) ---
+  if (expectsTypeName && !isTypeToken(prevType)) {
+    if (prevType == TokenType::FUNCTION) {
+      report("Expected function name.");
+      return;
+    }
+    report("Expected type name.");
+    return;
+  }
+
+  auto semicolonMessage = [&]() -> std::string_view {
+    if (prevType == TokenType::RIGHTPAREN) {
+      // Distinguish do-while ')'<;> from other ')' cases.
+      size_t j = (lookaheadIdx > 0) ? (lookaheadIdx - 1) : 0;
+      int paren = 0;
+      bool isDoWhile = false;
+      while (j > 0) {
+        size_t k = j - 1;
+        TokenType tt = buParser.tokenAt(k).type;
+        if (tt == TokenType::RIGHTPAREN) { paren++; j = k; continue; }
+        if (tt == TokenType::LEFTPAREN) {
+          if (paren == 0) {
+            if (k > 0 && buParser.tokenAt(k - 1).type == TokenType::WHILE) {
+              if (k >= 2 && buParser.tokenAt(k - 2).type == TokenType::RIGHTBRACE)
+                isDoWhile = true;
+            }
+            break;
+          }
+          paren--; j = k; continue;
+        }
+        j = k;
+      }
+      if (isDoWhile) return "Expected ';' after 'do-while' statement.";
+    }
+    const size_t scanPrevIdx = (lookaheadIdx > 0) ? (lookaheadIdx - 1) : 0;
+    size_t j = scanPrevIdx;
+    int paren = 0, bracket = 0, brace = 0;
+    bool sawReturn = false;
+    bool sawTypeAtStart = false;
+    while (j > 0) {
+      size_t k = j - 1;
+      TokenType tt = buParser.tokenAt(k).type;
+      if (tt == TokenType::RIGHTPAREN) { paren++; j = k; continue; }
+      if (tt == TokenType::LEFTPAREN) { if (paren == 0) break; paren--; j = k; continue; }
+      if (tt == TokenType::RIGHTBRACKET) { bracket++; j = k; continue; }
+      if (tt == TokenType::LEFTBRACKET) { if (bracket == 0) break; bracket--; j = k; continue; }
+      if (tt == TokenType::RIGHTBRACE) { brace++; j = k; continue; }
+      if (tt == TokenType::LEFTBRACE) { if (brace == 0) { j = k; break; } brace--; j = k; continue; }
+      if (paren == 0 && bracket == 0 && brace == 0) {
+        if (tt == TokenType::RETURN) { sawReturn = true; break; }
+        if (isTypeToken(tt)) {
+          TokenType before = (k == 0) ? TokenType::ENDOFFILE : buParser.tokenAt(k - 1).type;
+          if (k == 0 || before == TokenType::SEMICOLON || before == TokenType::LEFTBRACE ||
+              before == TokenType::RIGHTBRACE || before == TokenType::COMMA ||
+              before == TokenType::LEFTPAREN) { sawTypeAtStart = true; break; }
+        }
+        if (tt == TokenType::SEMICOLON || tt == TokenType::LEFTBRACE || tt == TokenType::RIGHTBRACE) break;
+      }
+      j = k;
+    }
+    if (sawReturn) return "Expected ';' after return statement.";
+    if (sawTypeAtStart) return "Expected ';' after variable declaration.";
+    return "Expected ';' after expression.";
+  };
+
+  // Prefer semicolon diagnostic when ';' is expected and lookahead doesn't continue an expression.
+  if (expects(symbol_kind::S_SEMICOLON)) {
+    const bool lookaheadContinuesExpr =
+        (lookahead == symbol_kind::S_ADDITION || lookahead == symbol_kind::S_SUBTRACTION ||
+         lookahead == symbol_kind::S_MULTIPLICATION || lookahead == symbol_kind::S_DIVISION ||
+         lookahead == symbol_kind::S_EQUALITY || lookahead == symbol_kind::S_GREATERTHAN ||
+         lookahead == symbol_kind::S_ASSIGNMENT || lookahead == symbol_kind::S_DOT ||
+         lookahead == symbol_kind::S_LEFTBRACKET || lookahead == symbol_kind::S_LEFTPAREN ||
+         lookahead == symbol_kind::S_COMMA);
+    if (!lookaheadContinuesExpr) {
+      // Special case: missing ';' after for-loop condition: for (...; cond <HERE> )
+      if (lookahead == symbol_kind::S_RIGHTPAREN) {
+        size_t j = (lookaheadIdx > 0) ? (lookaheadIdx - 1) : 0;
+        int paren = 0;
+        TokenType owner = TokenType::ENDOFFILE;
+        while (j > 0) {
+          size_t k = j - 1;
+          TokenType tt = buParser.tokenAt(k).type;
+          if (tt == TokenType::RIGHTPAREN) { paren++; j = k; continue; }
+          if (tt == TokenType::LEFTPAREN) {
+            if (paren == 0) { owner = (k > 0) ? buParser.tokenAt(k - 1).type : TokenType::ENDOFFILE; break; }
+            paren--; j = k; continue;
+          }
+          j = k;
+        }
+        if (owner == TokenType::FOR) {
+          report("Expected ';' after loop condition.");
+          return;
+        }
+      }
+      report(semicolonMessage());
+      return;
+    }
+  }
+
+  // --- Single expected token ---
+  if (n == 1) {
+    const auto e = expected[0];
+    switch (e) {
+    case symbol_kind::S_SEMICOLON:
+      report(semicolonMessage());
+      return;
+    case symbol_kind::S_LEFTPAREN:
+      if (prevType == TokenType::IF)
+        report("Expected '(' after 'if'.");
+      else if (prevType == TokenType::WHILE)
+        report("Expected '(' after 'while'.");
+      else if (prevType == TokenType::FOR)
+        report("Expected '(' after 'for'.");
+      else if (prevType == TokenType::IDENTIFIER || prevType == TokenType::FUNCTION)
+        report("Expected '(' after function name.");
+      else
+        report("Expected '(' after 'if'.");
+      return;
+    case symbol_kind::S_LEFTBRACE:
+      if (prevType == TokenType::RIGHTPAREN)
+        report("Expected '{' before function body.");
+      else
+        report("Expected '{' before class body.");
+      return;
+    case symbol_kind::S_RIGHTBRACE:
+      report("Expected '}' after block.");
+      return;
+    case symbol_kind::S_RIGHTBRACKET:
+      report("Expected ']' after index expression.");
+      return;
+    case symbol_kind::S_RIGHTPAREN: {
+      size_t j = (lookaheadIdx > 0) ? (lookaheadIdx - 1) : 0;
+      int paren = 0;
+      TokenType owner = TokenType::ENDOFFILE;
+      while (j > 0) {
+        size_t k = j - 1;
+        TokenType tt = buParser.tokenAt(k).type;
+        if (tt == TokenType::RIGHTPAREN) { paren++; j = k; continue; }
+        if (tt == TokenType::LEFTPAREN) {
+          if (paren == 0) { owner = (k > 0) ? buParser.tokenAt(k - 1).type : TokenType::ENDOFFILE; break; }
+          paren--; j = k; continue;
+        }
+        j = k;
+      }
+      if (owner == TokenType::IF) { report("Expected ')' after 'if' condition."); return; }
+      if (owner == TokenType::WHILE) {
+        bool isDoWhile = false;
+        size_t j2 = (lookaheadIdx > 0) ? (lookaheadIdx - 1) : 0;
+        int paren2 = 0; size_t whileIdx = 0; bool foundWhile = false;
+        while (j2 > 0) {
+          size_t k = j2 - 1; TokenType tt = buParser.tokenAt(k).type;
+          if (tt == TokenType::RIGHTPAREN) { paren2++; j2 = k; continue; }
+          if (tt == TokenType::LEFTPAREN) { if (paren2 == 0) { whileIdx = (k > 0 ? k - 1 : 0); foundWhile = true; break; } paren2--; j2 = k; continue; }
+          j2 = k;
+        }
+        if (foundWhile && whileIdx > 0 && buParser.tokenAt(whileIdx).type == TokenType::RIGHTBRACE)
+          isDoWhile = true;
+        if (isDoWhile) { report("Expected ')' after 'do-while' condition."); return; }
+        report("Expected ')' after 'while' condition."); return;
+      }
+      if (owner == TokenType::FOR) { report("Expected ')' after 'for' clauses."); return; }
+      if (owner == TokenType::IDENTIFIER || isTypeToken(owner)) { report("Expected ')' after arguments."); return; }
+      report("Expected ')' after expression.");
+      return;
+    }
+    case symbol_kind::S_IDENTIFIER:
+      if (prevType == TokenType::CLASS) report("Expected class name.");
+      else if (prevType == TokenType::EXTENDS) report("Expected base class name after 'extends'.");
+      else if (prevType == TokenType::FUNCTION) report("Expected function name.");
+      else if (prevType == TokenType::DOT) report("Expected property or method name after '.'.");
+      else if (isTypeToken(prevType)) {
+        bool inParamList = false;
+        size_t j = (lookaheadIdx > 0) ? (lookaheadIdx - 1) : 0;
+        while (j > 0) {
+          size_t k = j - 1; TokenType tt = buParser.tokenAt(k).type;
+          if (tt == TokenType::LEFTPAREN) { inParamList = true; break; }
+          if (tt == TokenType::SEMICOLON || tt == TokenType::LEFTBRACE || tt == TokenType::RIGHTBRACE) break;
+          j = k;
+        }
+        if (inParamList) report("Expected parameter name.");
+        else report("Expected variable name.");
+      } else {
+        report("Expected variable name.");
+      }
+      return;
+    case symbol_kind::S_WHILE:
+      report("Expected 'while' after 'do' loop body.");
+      return;
+    default:
+      break;
+    }
+  }
+
+  // --- Two expected tokens: '(' or '[' after new ---
+  if (n == 2 && expects(symbol_kind::S_LEFTPAREN) && expects(symbol_kind::S_LEFTBRACKET)) {
+    report("Expected '(' or '[' after type name in 'new' expression.");
+    return;
+  }
+
+  // --- Right paren/bracket among others ---
+  if (expects(symbol_kind::S_RIGHTPAREN) && expects(symbol_kind::S_COMMA)) {
+    report("Expected ')' after arguments.");
+    return;
+  }
+  if (expects(symbol_kind::S_RIGHTBRACKET) && expects(symbol_kind::S_COMMA)) {
+    report("Expected ']' after array size in 'new' expression.");
+    return;
+  }
+  if (expects(symbol_kind::S_RIGHTPAREN) && !expects(symbol_kind::S_SEMICOLON)) {
+    size_t j = (lookaheadIdx > 0) ? (lookaheadIdx - 1) : 0;
+    int paren = 0; TokenType owner = TokenType::ENDOFFILE;
+    while (j > 0) {
+      size_t k = j - 1; TokenType tt = buParser.tokenAt(k).type;
+      if (tt == TokenType::RIGHTPAREN) { paren++; j = k; continue; }
+      if (tt == TokenType::LEFTPAREN) { if (paren == 0) { owner = (k > 0) ? buParser.tokenAt(k - 1).type : TokenType::ENDOFFILE; break; } paren--; j = k; continue; }
+      j = k;
+    }
+    if (owner == TokenType::IF) { report("Expected ')' after 'if' condition."); return; }
+    if (owner == TokenType::WHILE) { report("Expected ')' after 'while' condition."); return; }
+    if (owner == TokenType::FOR) { report("Expected ')' after 'for' clauses."); return; }
+    report("Expected ')' after expression.");
+    return;
+  }
+  if (expects(symbol_kind::S_RIGHTBRACKET) && !expects(symbol_kind::S_SEMICOLON)) {
+    report("Expected ']' after index expression.");
+    return;
+  }
+  if (expects(symbol_kind::S_RIGHTBRACE) && (expects(symbol_kind::S_COMMA) || expectsExpression)) {
+    report("Expected '}' after initializer list.");
+    return;
+  }
+
+  // --- Semicolon expected among others (for-loop header cases) ---
+  if (expects(symbol_kind::S_SEMICOLON)) {
+    if (lookahead == symbol_kind::S_RIGHTPAREN) {
+      report("Expected ';' after loop condition.");
+      return;
+    }
+    if (lookahead == symbol_kind::S_IDENTIFIER || isExprStart(lookahead)) {
+      report("Expected ';' after variable declaration.");
+      return;
+    }
+    report(semicolonMessage());
+    return;
+  }
+
+  // --- Fallback: Bison-style message (kept for uncommon cases) ---
+  {
+    std::string msg = "syntax error";
+    if (n > 0) {
+      msg += ", expected ";
+      for (int i = 0; i < n && i < 5; ++i) {
+        if (i > 0) msg += " or ";
+        msg += symbol_name(expected[i]);
+      }
+    }
+    report(msg);
+  }
+}
 } // namespace zara::bison
+

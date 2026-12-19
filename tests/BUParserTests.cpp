@@ -19,8 +19,7 @@ TEST(BUParserTest, ReportsDetailedSyntaxErrorsWithExactLocations) {
   ASSERT_FALSE(missingExpression.errors.empty());
   EXPECT_EQ(missingExpression.errors[0].line, 2u);
   EXPECT_EQ(missingExpression.errors[0].column, 9u);
-  EXPECT_NE(missingExpression.errors[0].message.find("syntax error"),
-            std::string::npos);
+  EXPECT_EQ(missingExpression.errors[0].message, "Expected expression.");
   EXPECT_FALSE(missingExpression.stderrOutput.empty());
 
   const auto missingClosingParenthesis = parseZaraSource(
@@ -29,9 +28,8 @@ TEST(BUParserTest, ReportsDetailedSyntaxErrorsWithExactLocations) {
   ASSERT_FALSE(missingClosingParenthesis.errors.empty());
   EXPECT_EQ(missingClosingParenthesis.errors[0].line, 1u);
   EXPECT_EQ(missingClosingParenthesis.errors[0].column, 11u);
-  EXPECT_NE(missingClosingParenthesis.errors[0].message.find("unexpected"),
-            std::string::npos)
-      << missingClosingParenthesis.errors[0].message;
+  EXPECT_EQ(missingClosingParenthesis.errors[0].message,
+            "Expected ')' after 'if' condition.");
 }
 
 TEST(BUParserTest, RoutesSemanticActionErrorsToDiagnostics) {

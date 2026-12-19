@@ -1,7 +1,5 @@
 ### Things that are pending
 
-+ Add more demos files
-
 + Add semantic analysis: type checking, declaration resolution, and scopes.
 
 + Replace the lexeme-only intern table with the typed/scoped symbol table

@@ -13,6 +13,7 @@
 #include "Lexer.hpp"
 #include "Parser/PrettyPrintor.hpp"
 #include "TDParser.hpp"
+#include "TestHelpers.hpp"
 
 namespace zara_test {
 
@@ -249,6 +250,35 @@ parseSingleExpressionSExpr(std::string_view expressionCode) {
   return expressionToSExpression(*expressionStatement->expression);
 }
 
+inline std::vector<ParseError>
+expectInvalidParse(std::string_view sourceCode, std::string_view errorMessage) {
+  auto topDownOutcome = parseZaraSource(sourceCode, ParserKind::TopDown);
+  EXPECT_TRUE(topDownOutcome.lexSucceeded) << "Lexer failed unexpectedly on:\n"
+                                           << sourceCode;
+  EXPECT_EQ(topDownOutcome.program, nullptr)
+      << "Expected parser to reject invalid input:\n"
+      << sourceCode;
+  EXPECT_FALSE(topDownOutcome.stderrOutput.empty())
+      << "Expected diagnostic output on stderr for:\n"
+      << sourceCode;
+  EXPECT_EQ(stripAnsiColorCodes(topDownOutcome.stderrOutput), errorMessage);
+
+  auto bottomUpOutcome = parseZaraSource(sourceCode, ParserKind::BottomUp);
+  EXPECT_TRUE(bottomUpOutcome.lexSucceeded) << "Lexer failed unexpectedly on:\n"
+                                            << sourceCode;
+  EXPECT_EQ(bottomUpOutcome.program, nullptr)
+      << "Expected bottom-up parser to reject invalid input:\n"
+      << sourceCode;
+  EXPECT_GE(bottomUpOutcome.errors.size(), 1u)
+      << "Expected at least one bottom-up parse error for:\n"
+      << sourceCode;
+  EXPECT_FALSE(bottomUpOutcome.stderrOutput.empty())
+      << "Expected bottom-up diagnostic output on stderr for:\n"
+      << sourceCode;
+  EXPECT_EQ(stripAnsiColorCodes(bottomUpOutcome.stderrOutput), errorMessage);
+
+  return topDownOutcome.errors;
+}
 } // namespace zara_test
 
 #endif // PARSER_TEST_HELPERS_HPP
