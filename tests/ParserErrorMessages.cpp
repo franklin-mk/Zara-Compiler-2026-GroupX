@@ -4,8 +4,8 @@
 
 namespace {
 
-using zara_test::ParseTestOutcome;
 using zara_test::ParserKind;
+using zara_test::ParseTestOutcome;
 using zara_test::parseZaraSource;
 
 struct ErrorCase {
@@ -85,6 +85,199 @@ const ErrorCase kCases[] = {
     {"index_on_literal", "123[0];"},
     {"call_on_literal", "123();"},
     {"call_on_string", "\"abc\"();"},
+    {"multiple_invalid_assignment_targets", "1 = 2; 5 = 3;"},
+    {"all_invalid_assignment_targets",
+     "1 = 2;\n"
+     "1.5 = 2;\n"
+     "\"hi\" = x;\n"
+     "(a + b) = 5;\n"
+     "foo() = 5;\n"
+     "this = x;\n"
+     "-a = 5;\n"
+     "+a = 5;\n"},
+    {"invalid_assign_with_valid_targets_interleaved",
+     "a.b = 1;\n"
+     "1 = 2;\n"
+     "arr[0] = 3;\n"
+     "\"str\" = 4;\n"
+     "foo() = 5;\n"
+     "this = 6;\n"
+     "-a = 7;\n"},
+    {"invalid_assign_rhs_expressions",
+     "x = (1 = 2);\n"
+     "y = (\"a\" = 3);\n"
+     "z = (this = 4);\n"},
+    {"invalid_assign_in_var_initializers",
+     "int a = (1 = 2);\n"
+     "int b = 3 = 4;\n"
+     "int c = (\"x\" = 5);\n"},
+    {"invalid_assign_in_if_else_branches",
+     "if (a > 0) {\n"
+     "  1 = 2;\n"
+     "} else {\n"
+     "  3 = 4;\n"
+     "}\n"
+     "5 = 6;\n"},
+    {"invalid_assign_in_return_statements",
+     "function int f() {\n"
+     "  return 1 = 2;\n"
+     "}\n"
+     "function int g() {\n"
+     "  return \"a\" = 3;\n"
+     "}\n"},
+    {"invalid_assign_in_while_and_do_while",
+     "while (1 = 2) {\n"
+     "  3 = 4;\n"
+     "}\n"
+     "do {\n"
+     "  5 = 6;\n"
+     "} while (7 = 8);\n"
+     "9 = 10;\n"},
+    {"invalid_assign_in_for_update",
+     "for (int i = 0; i > 0; 1 = 2) {\n"
+     "  3 = 4;\n"
+     "}\n"
+     "5 = 6;\n"},
+    {"invalid_assign_in_if_condition",
+     "if (1 = 2) {\n"
+     "  3 = 4;\n"
+     "}\n"
+     "5 = 6;\n"},
+    {"invalid_assign_in_init_list",
+     "array a = {1 = 2, 3 = 4, \"x\" = 5};"},
+    {"invalid_assign_in_call_arguments",
+     "foo(1 = 2, 3 = 4, this = 5);"},
+    {"multiple_non_callable_expressions",
+     "123();\n"
+     "1.5();\n"
+     "\"abc\"();\n"
+     "(a + b)();\n"
+     "this();\n"},
+    {"multiple_non_indexable_expressions",
+     "123[0];\n"
+     "1.5[0];\n"
+     "\"abc\"[0];\n"
+     "(a + b)[0];\n"
+     "this[0];\n"},
+    {"multiple_invalid_member_accesses",
+     "\"abc\".x;\n"
+     "(a + b).x;\n"
+     "\"def\".y;\n"
+     "(c * d).z;\n"},
+    {"mixed_logical_errors_in_function",
+     "function int f() {\n"
+     "  1 = 2;\n"
+     "  \"hi\" = 3;\n"
+     "  123();\n"
+     "  456[0];\n"
+     "  \"a\".b;\n"
+     "  return 0;\n"
+     "}\n"},
+    {"mixed_logical_errors_in_block",
+     "{\n"
+     "  1 = 2;\n"
+     "  123();\n"
+     "  456[0];\n"
+     "  \"a\".b;\n"
+     "}\n"},
+    {"nested_blocks_with_invalid_assignments",
+     "{\n"
+     "  {\n"
+     "    1 = 2;\n"
+     "  }\n"
+     "  {\n"
+     "    \"a\" = 3;\n"
+     "  }\n"
+     "}\n"
+     "4 = 5;\n"},
+    {"init_list_invalid_assign_and_postfix_in_var",
+     "int x = ({1, 2} = 3);\n"
+     "int y = ({4, 5} = 6);\n"
+     "int z = ({1, 2}.a);\n"
+     "int w = ({3, 4}[0]);\n"},
+    {"valid_statements_between_logical_errors",
+     "1 = 2;\n"
+     "int x = 10;\n"
+     "string s = \"ok\";\n"
+     "\"bad\" = s;\n"
+     "int y = x + 1;\n"
+     "123();\n"},
+    {"stray_semicolons_and_logical_errors",
+     ";\n"
+     "1 = 2;\n"
+     ";\n"
+     "123();\n"
+     ";\n"
+     "456[0];\n"},
+    {"type_mismatches_interleaved_with_invalid_assignments",
+     "int x = \"hello\";\n"
+     "1 = 2;\n"
+     "string s = 42;\n"
+     "\"a\" = 5;\n"},
+    {"mixed_syntax_and_logical_errors",
+     "int x = ;\n"
+     "1 = 2;\n"
+     "if (x > 0) {\n"
+     "  123();\n"
+     "  int y = ;\n"
+     "  \"a\".b;\n"
+     "}\n"
+     "456[0];\n"},
+    {"multiple_syntax_errors_top_level",
+     "int x = ;\n"
+     "if () {\n"
+     "  y = 1;\n"
+     "}\n"
+     "for (int i = 0; i > 0) {\n"
+     "  i = i + 1;\n"
+     "}\n"
+     "function bad(int) {\n"
+     "}\n"},
+    {"stray_rbrace_before_function",
+     "}\n"
+     "function int g() { 1 = 2; }\n"},
+    {"bad_function_param_before_next_function",
+     "function int f(int) {}\n"
+     "function int g() { 1 = 2; }\n"},
+    {"bad_function_body_no_semicolon_before_next",
+     "function int f() { int x = }\n"
+     "function int g() { 1 = 2; }\n"},
+    {"bad_class_body_no_semicolon_before_next_function",
+     "class A { int x = }\n"
+     "function int g() { 1 = 2; }\n"},
+    {"class_multiple_bad_fields_and_methods",
+     "class A {\n"
+     "  int x = ;\n"
+     "  function bad(int) { 1 = 2; }\n"
+     "  int y = ;\n"
+     "}\n"},
+    {"class_method_then_bad_field_then_method",
+     "class A {\n"
+     "  function int f() { 1 = 2; }\n"
+     "  int x = ;\n"
+     "  function int g() { \"a\" = 3; }\n"
+     "}\n"},
+    {"missing_semicolon_then_valid_then_bad",
+     "int x = 1\n"
+     "int y = 2;\n"
+     "int z = ;\n"},
+    {"missing_semicolon_var_then_invalid_assign",
+     "int x = 1\n"
+     "1 = 2;\n"
+     "int y = 3;\n"
+     "\"a\" = 4;\n"},
+    {"bad_var_expr_then_invalid_assign",
+     "int x = ;\n"
+     "1 = 2;\n"
+     "int y = * 5;\n"
+     "\"a\" = 4;\n"},
+    {"multiline_comments_between_errors",
+     "/* c1 */\n"
+     "int x = ;\n"
+     "/* c2 */\n"
+     "if () {\n"
+     "  y = 1;\n"
+     "}\n"},
 };
 
 TEST(ParserErrorMessages, TopDownAndBottomUpReportSameErrors) {

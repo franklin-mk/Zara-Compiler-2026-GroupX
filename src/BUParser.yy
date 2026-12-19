@@ -161,7 +161,9 @@
 program:
     %empty
   | program program_item {
-      buParser.appendTopLevelStatement(std::move($2));
+      if ($2) {
+        buParser.appendTopLevelStatement(std::move($2));
+      }
     }
   ;
 
@@ -175,11 +177,19 @@ program_item:
   | block_item {
       $$ = std::move($1);
     }
+  | error RIGHTBRACE {
+      yyerrok;
+      $$ = nullptr;
+    }
   ;
 
 block_item:
-  statement {
+    statement {
       $$ = std::move($1);
+    }
+  | error SEMICOLON {
+      yyerrok;
+      $$ = nullptr;
     }
   ;
 
@@ -207,13 +217,23 @@ block_statement:
           .statements = std::move($2),
       };
     }
+  | LEFTBRACE block_items error RIGHTBRACE {
+      yyerrok;
+      $$ = BlockStmt{
+          .line = buLine(@1),
+          .column = buColumn(@1),
+          .statements = std::move($2),
+      };
+    }
   ;
 
 block_items:
     %empty { $$ = std::vector<zara::ast::StmtPtr>{}; }
   | block_items block_item {
       $$ = std::move($1);
-      $$.push_back(std::move($2));
+      if ($2) {
+        $$.push_back(std::move($2));
+      }
     }
   ;
 
@@ -519,6 +539,10 @@ class_declaration:
           buLine(@1), buColumn(@1), std::move($2), std::move($3),
           std::move($5.fields), std::move($5.methods));
     }
+  | CLASS IDENTIFIER class_extends LEFTBRACE class_body error RIGHTBRACE {
+      yyerrok;
+      $$ = nullptr;
+    }
   ;
 
 class_extends:
@@ -535,6 +559,10 @@ class_body:
   | class_body function_declaration {
       $$ = std::move($1);
       $$.methods.push_back(std::move($2));
+    }
+  | class_body error SEMICOLON {
+      yyerrok;
+      $$ = std::move($1);
     }
   ;
 
