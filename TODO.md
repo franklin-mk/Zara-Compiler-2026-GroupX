@@ -2,7 +2,7 @@
 
 ## Completed
 
-- [x] **Semantic analysis:** Implement type checking, declaration resolution, and scope management. Tested across 169 passing tests covering type mismatches, undeclared variables, variable shadowing, function and class scopes, and loop/conditional scoping.
+- [x] **Semantic analysis:** Implement type checking, declaration resolution, and scope management. Tested across type mismatches, undeclared variables, variable shadowing, function and class scopes, and loop/conditional scoping.
 
 - [x] **Bison parser error recovery:** Implement error recovery using `error SEMICOLON` and `error RIGHTBRACE` rules. Verify recovery from multiple syntax errors and consistent error reporting between the top-down and bottom-up parsers.
 
@@ -16,20 +16,22 @@
   - Logical: `&&`, `||`
   - Unary: `!`
 
-## Pending
+- [x] **Typed and scoped symbol table:** Integrated the unified typed and scoped `SymbolTable` with `SemanticContext`, storing identifiers, types, declarations, and scope management.
 
-- [ ] **Typed and scoped symbol table:** Replace the lexeme-only intern table in the lexer pipeline with the typed/scoped symbol table described in the project specification. Integrate symbol information, including identifiers, types, declarations, and scope management.
+- [x] **Intermediate representation (IR) generation:** Completed Three-Address Code (TAC) generation in `SDTTranslator` covering expressions, boolean/logical ops, control flow (`if`/`else`, `while`, `do`/`while`, `for`), functions, class methods, and arrays.
 
-- [ ] **Intermediate representation (IR) generation:** Implement an intermediate representation generation stage based on the constructed AST and existing `SDTTranslator`.
+- [x] **Code generation (VM backend):** Implemented `zara::codegen::TACInterpreter` to execute TAC directly in-memory, supporting globals, function call stacks, arithmetic, relational/logical operators, control flow, arrays, and object member operations.
 
-- [ ] **Code generation:** Implement the code generation stage to translate the intermediate representation into executable or target code.
+- [x] **Command-line source-file arguments:** Updated `src/main.cpp` to accept `--parser=td`, `--parser=bu`, `--run`, `--help`, and explicit source-file paths while preserving fallback scanning of `demos/`.
 
-- [ ] **Command-line source-file arguments:** Update `src/main.cpp` to accept source-file paths as command-line arguments instead of exclusively scanning the `demos/` directory.
+- [x] **Additional demo programs:** Expanded `demos/` to 6 passing programs covering the full grammar (`main.zara`, `elsematching.zara`, `control_flow.zara`, `subprograms_and_classes.zara`, `logic_and_loops.zara`, and `arrays_and_vm.zara`).
 
-- [ ] **Additional demo programs:** Expand the `demos/` directory with programs covering the full grammar, including declarations, expressions, control flow, functions, classes, and supported operators.
+## Pending (Weeks 8–11)
+
+- [ ] **Remaining work for Weeks 8–11:** Complete the upcoming course milestones beyond the Week 7 TAC IR and VM backend implementation.
 
 ## Verification
 
-- [ ] Run the complete test suite after each major implementation change.
-- [ ] Ensure the top-down and bottom-up parsers remain consistent in parsing behavior, precedence, associativity, and error reporting.
-- [ ] Update project documentation to reflect newly implemented features and usage instructions.
+- [x] Run the complete test suite after each major implementation change (**178/178 tests passing** via `ctest --test-dir build --output-on-failure`).
+- [x] Ensure the top-down and bottom-up parsers remain consistent in parsing behavior, precedence, associativity, and error reporting.
+- [x] Update project documentation (`README.md`) to reflect newly implemented Week 7 features and CLI usage instructions.
