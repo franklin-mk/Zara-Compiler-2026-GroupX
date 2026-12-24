@@ -26,6 +26,8 @@ TEST(ExpressionAnalyzerTests, LiteralTypesDoNotProduceErrors) {
     int a = 1;
     float b = 2.5;
     string s = "hi";
+    bool t = true;
+    bool f = false;
   )");
   EXPECT_FALSE(analyzer.hasErrors());
 }
@@ -44,12 +46,21 @@ TEST(ExpressionAnalyzerTests, ArithmeticRequiresNumericOperands) {
   auto analyzer = analyzeSource(R"(
     function int main() {
       int a = 1 + "two";
+      int b = true - 1;
+      int c = "x" * 2;
+      int d = 4 / false;
       return 0;
     }
   )");
-  ASSERT_FALSE(analyzer.errors().empty());
+  ASSERT_GE(analyzer.errors().size(), 4u);
   EXPECT_EQ(analyzer.errors()[0].message,
             "Operator '+' requires numeric operands, got 'int' and 'string'.");
+  EXPECT_EQ(analyzer.errors()[1].message,
+            "Operator '-' requires numeric operands, got 'bool' and 'int'.");
+  EXPECT_EQ(analyzer.errors()[2].message,
+            "Operator '*' requires numeric operands, got 'string' and 'int'.");
+  EXPECT_EQ(analyzer.errors()[3].message,
+            "Operator '/' requires numeric operands, got 'int' and 'bool'.");
 }
 
 TEST(ExpressionAnalyzerTests, ComparisonProducesBoolContextAndChecksNumeric) {
@@ -57,23 +68,101 @@ TEST(ExpressionAnalyzerTests, ComparisonProducesBoolContextAndChecksNumeric) {
     function int main() {
       int a = 1;
       int b = 2;
-      if (a > b) { return 1; }
+      bool r1 = a > b;
+      bool r2 = a >= b;
+      bool r3 = a < b;
+      bool r4 = a <= b;
+      if (r1 || r2 || r3 || r4) { return 1; }
       return 0;
     }
   )");
   EXPECT_FALSE(analyzer.hasErrors());
 }
 
+TEST(ExpressionAnalyzerTests, RelationalOperatorsRequireNumericOperands) {
+  auto analyzer = analyzeSource(R"(
+    function int main() {
+      bool r1 = "a" > "b";
+      bool r2 = "a" >= "b";
+      bool r3 = true < 1;
+      bool r4 = 1 <= "b";
+      return 0;
+    }
+  )");
+  ASSERT_GE(analyzer.errors().size(), 4u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Operator '>' requires numeric operands, got 'string' and 'string'.");
+  EXPECT_EQ(analyzer.errors()[1].message,
+            "Operator '>=' requires numeric operands, got 'string' and 'string'.");
+  EXPECT_EQ(analyzer.errors()[2].message,
+            "Operator '<' requires numeric operands, got 'bool' and 'int'.");
+  EXPECT_EQ(analyzer.errors()[3].message,
+            "Operator '<=' requires numeric operands, got 'int' and 'string'.");
+}
+
 TEST(ExpressionAnalyzerTests, EqualityRejectsIncompatibleTypes) {
   auto analyzer = analyzeSource(R"(
     function int main() {
       if (1 == "1") { return 1; }
+      if (true != "true") { return 2; }
       return 0;
     }
   )");
-  ASSERT_FALSE(analyzer.errors().empty());
+  ASSERT_GE(analyzer.errors().size(), 2u);
   EXPECT_EQ(analyzer.errors()[0].message,
             "Operator '==' cannot compare 'int' and 'string'.");
+  EXPECT_EQ(analyzer.errors()[1].message,
+            "Operator '!=' cannot compare 'bool' and 'string'.");
+}
+
+TEST(ExpressionAnalyzerTests, EqualityAndInequalityAllowSameNonNumericTypes) {
+  auto analyzer = analyzeSource(R"(
+    function int main() {
+      string a = "x";
+      string b = "y";
+      bool p = true;
+      bool q = false;
+      if (a == b && a != b) { return 1; }
+      if (p == q || p != q) { return 2; }
+      return 0;
+    }
+  )");
+  EXPECT_FALSE(analyzer.hasErrors());
+}
+
+TEST(ExpressionAnalyzerTests, LogicalAndNotOperatorsAcceptBoolAndNumeric) {
+  auto analyzer = analyzeSource(R"(
+    function int main() {
+      bool a = true;
+      bool b = false;
+      int n = 1;
+      bool c1 = a && b;
+      bool c2 = a || b;
+      bool c3 = !a;
+      bool c4 = !n && (n || b);
+      if (c1 || c2 || c3 || c4) { return 1; }
+      return 0;
+    }
+  )");
+  EXPECT_FALSE(analyzer.hasErrors());
+}
+
+TEST(ExpressionAnalyzerTests, LogicalAndNotOperatorsRejectStringOperands) {
+  auto analyzer = analyzeSource(R"(
+    function int main() {
+      bool c1 = "a" && true;
+      bool c2 = false || "b";
+      bool c3 = !"nope";
+      return 0;
+    }
+  )");
+  ASSERT_GE(analyzer.errors().size(), 3u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Operator '&&' requires boolean or numeric operands, got 'string' and 'bool'.");
+  EXPECT_EQ(analyzer.errors()[1].message,
+            "Operator '||' requires boolean or numeric operands, got 'bool' and 'string'.");
+  EXPECT_EQ(analyzer.errors()[2].message,
+            "Unary '!' requires boolean or numeric operand, got 'string'.");
 }
 
 TEST(ExpressionAnalyzerTests, UnaryMinusRequiresNumeric) {
@@ -102,7 +191,6 @@ TEST(ExpressionAnalyzerTests, AssignmentTypeMismatchReportsMessage) {
 }
 
 TEST(ExpressionAnalyzerTests, InvalidAssignmentTargetIsRejectedByParser) {
-  // The parser rejects invalid assignment targets before semantic analysis.
   auto parse = zara_test::parseZaraSource(R"(
     function int main() {
       1 = 2;
@@ -181,30 +269,6 @@ TEST(ExpressionAnalyzerTests, NewArraySizeMustBeInt) {
   )");
   ASSERT_FALSE(analyzer.errors().empty());
   EXPECT_EQ(analyzer.errors()[0].message, "Array size must be 'int', got 'string'.");
-}
-
-TEST(ExpressionAnalyzerTests, GreaterThanRequiresNumericOperands) {
-  auto analyzer = analyzeSource(R"(
-    function int main() {
-      if ("a" > "b") { return 1; }
-      return 0;
-    }
-  )");
-  ASSERT_FALSE(analyzer.errors().empty());
-  EXPECT_EQ(analyzer.errors()[0].message,
-            "Operator '>' requires numeric operands, got 'string' and 'string'.");
-}
-
-TEST(ExpressionAnalyzerTests, EqualityAllowsSameNonNumericTypes) {
-  auto analyzer = analyzeSource(R"(
-    function int main() {
-      string a = "x";
-      string b = "x";
-      if (a == b) { return 1; }
-      return 0;
-    }
-  )");
-  EXPECT_FALSE(analyzer.hasErrors());
 }
 
 TEST(ExpressionAnalyzerTests, NestedArithmeticIsTyped) {
