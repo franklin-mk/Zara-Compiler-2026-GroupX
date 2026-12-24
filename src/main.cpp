@@ -17,6 +17,9 @@
 #include "TDParser.hpp"
 #include "TokenType.hpp"
 
+#include "SDT/SDTTranslator.hpp"
+
+
 namespace {
 
 enum class ParserChoice {
@@ -163,8 +166,13 @@ int main(int argumentCount, char *argumentValues[]) {
                      demoDirectoryEntry.path().filename().string(),
                      analyzer.errors().size());
       } else {
-        std::println("Semantic analysis passed for: {}\n",
+        std::println("Semantic analysis passed for: {}",
                      demoDirectoryEntry.path().filename().string());
+        zara::sdt::SDTTranslator translator;
+        const auto sdtResult = translator.translate(*parsedProgram);
+        std::println("--- Week 6 SDT Intermediate Instructions ---");
+        std::print("{}", translator.dump(sdtResult));
+        std::println("");
       }
     };
   }
