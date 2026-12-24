@@ -147,3 +147,65 @@ TEST(SDTTranslatorTests, TranslatesFunctionDeclarationReturnAndCall) {
 
   EXPECT_EQ(ir, expected);
 }
+
+
+TEST(SDTTranslatorTests, TranslatesWhileLoop) {
+  const std::string ir = translateSource(R"(
+    int x = 5;
+    while (x > 0) {
+      x = x - 1;
+    }
+  )");
+
+  EXPECT_NE(ir.find("x = 5\n"), std::string::npos);
+  EXPECT_NE(ir.find("x > 0"), std::string::npos);
+  EXPECT_NE(ir.find("ifFalse"), std::string::npos);
+  EXPECT_NE(ir.find("goto "), std::string::npos);
+  EXPECT_NE(ir.find("x - 1"), std::string::npos);
+}
+
+TEST(SDTTranslatorTests, TranslatesNestedControlFlow) {
+  const std::string ir = translateSource(R"(
+    int sum = 0;
+    for (int i = 0; i < 5; i = i + 1) {
+      if (i > 2) {
+        sum = sum + i;
+      }
+    }
+  )");
+
+  EXPECT_NE(ir.find("L_for_cond_"), std::string::npos);
+  EXPECT_NE(ir.find("L_for_end_"), std::string::npos);
+  EXPECT_NE(ir.find("ifFalse"), std::string::npos);
+  EXPECT_NE(ir.find("sum + i"), std::string::npos);
+}
+
+TEST(SDTTranslatorTests, TranslatesClassMethodDeclarationAndCall) {
+  const std::string ir = translateSource(R"(
+    class Counter {
+      int value;
+      function int add(int x) {
+        return this.value + x;
+      }
+    }
+    Counter c = new Counter();
+    int res = c.add(5);
+  )");
+
+  EXPECT_NE(ir.find("begin_func"), std::string::npos);
+  EXPECT_NE(ir.find("add"), std::string::npos);
+  EXPECT_NE(ir.find("param 5"), std::string::npos);
+  EXPECT_NE(ir.find("call"), std::string::npos);
+  EXPECT_NE(ir.find("end_func"), std::string::npos);
+}
+
+TEST(SDTTranslatorTests, TranslatesArrayDeclarationAndAccess) {
+  const std::string ir = translateSource(R"(
+    array arr = {10, 20, 30};
+    arr[0] = 42;
+    int y = arr[0];
+  )");
+
+  EXPECT_NE(ir.find("arr"), std::string::npos);
+  EXPECT_NE(ir.find("10"), std::string::npos);
+}
