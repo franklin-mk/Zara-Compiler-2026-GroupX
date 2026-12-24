@@ -19,19 +19,19 @@ constexpr Token kEndOfFileSentinel{
     .column = 1,
 };
 
-constexpr std::array<std::pair<TokenType, std::string_view>, 5>
+constexpr std::array<std::pair<TokenType, std::string_view>, 6>
     kTypeKeywordNames{{
         {TokenType::STRINGKW, "string"},
         {TokenType::FLOATKW, "float"},
         {TokenType::INTEGERKW, "int"},
+        {TokenType::BOOLKW, "bool"},
         {TokenType::ARRAYKW, "array"},
         {TokenType::STACKKW, "stack"},
     }};
 
 constexpr std::array kStatementStartKeywords{
-    TokenType::FOR,    TokenType::IF,     TokenType::WHILE, TokenType::DO,
-    TokenType::RETURN, TokenType::FOR,    TokenType::IF,    TokenType::WHILE,
-    TokenType::DO,     TokenType::RETURN,
+    TokenType::FOR, TokenType::IF, TokenType::WHILE, TokenType::DO,
+    TokenType::RETURN,
 };
 
 [[nodiscard]] OperatorType tokenToOperatorType(TokenType tokenType) {
@@ -46,8 +46,22 @@ constexpr std::array kStatementStartKeywords{
     return OperatorType::DIVIDE;
   case TokenType::GREATERTHAN:
     return OperatorType::GREATERTHAN;
+  case TokenType::GREATEREQUAL:
+    return OperatorType::GREATEREQUAL;
+  case TokenType::LESSTHAN:
+    return OperatorType::LESSTHAN;
+  case TokenType::LESSEQUAL:
+    return OperatorType::LESSEQUAL;
   case TokenType::EQUALITY:
     return OperatorType::EQUAL;
+  case TokenType::NOTEQUAL:
+    return OperatorType::NOTEQUAL;
+  case TokenType::AND:
+    return OperatorType::AND;
+  case TokenType::OR:
+    return OperatorType::OR;
+  case TokenType::NOT:
+    return OperatorType::NOT;
   default:
     throw std::invalid_argument("TokenType is not an AST operator");
   }
@@ -61,6 +75,8 @@ constexpr std::array kStatementStartKeywords{
     return LiteralKind::FLOAT;
   case TokenType::STRINGLIT:
     return LiteralKind::STRING;
+  case TokenType::BOOLLIT:
+    return LiteralKind::BOOL;
   default:
     throw std::invalid_argument("TokenType is not an AST literal kind");
   }
@@ -630,9 +646,6 @@ StmtPtr TDParser::parseWhileStatement() {
   return makeStatement<WhileStmt>(
       whileKeywordToken.line, whileKeywordToken.column,
       std::move(conditionExpression), std::move(loopBody));
-  return makeStatement<WhileStmt>(
-      whileKeywordToken.line, whileKeywordToken.column,
-      std::move(conditionExpression), std::move(loopBody));
 }
 
 StmtPtr TDParser::parseDoWhileStatement() {
@@ -793,13 +806,16 @@ ExprPtr TDParser::parseAssignment() {
 }
 
 ExprPtr TDParser::parseEquality() {
-  return parseLeftAssociativeBinary(&TDParser::parseRelational,
-                                    {TokenType::EQUALITY});
+  return parseLeftAssociativeBinary(
+      &TDParser::parseRelational,
+      {TokenType::EQUALITY, TokenType::NOTEQUAL});
 }
 
 ExprPtr TDParser::parseRelational() {
-  return parseLeftAssociativeBinary(&TDParser::parseAdditive,
-                                    {TokenType::GREATERTHAN});
+  return parseLeftAssociativeBinary(
+      &TDParser::parseAdditive,
+      {TokenType::GREATERTHAN, TokenType::GREATEREQUAL,
+       TokenType::LESSTHAN, TokenType::LESSEQUAL});
 }
 
 ExprPtr TDParser::parseAdditive() {
@@ -814,7 +830,8 @@ ExprPtr TDParser::parseMultiplicative() {
 }
 
 ExprPtr TDParser::parseUnary() {
-  if (matchAnyToken({TokenType::ADDITION, TokenType::SUBTRACTION})) {
+  if (matchAnyToken(
+          {TokenType::ADDITION, TokenType::SUBTRACTION, TokenType::NOT})) {
     const Token &operatorToken = previousToken();
     ExprPtr operand = parseUnary();
     if (!operand) {
@@ -887,8 +904,8 @@ ExprPtr TDParser::parsePostfix() {
 }
 
 ExprPtr TDParser::parsePrimary() {
-  if (matchAnyToken(
-          {TokenType::INTEGERLIT, TokenType::FLOATLIT, TokenType::STRINGLIT})) {
+  if (matchAnyToken({TokenType::INTEGERLIT, TokenType::FLOATLIT,
+                     TokenType::STRINGLIT, TokenType::BOOLLIT})) {
     const Token &literalToken = previousToken();
     return makeExpression<LiteralExpr>(literalToken.line, literalToken.column,
                                        tokenToLiteralKind(literalToken.type),
@@ -960,10 +977,6 @@ ExprPtr TDParser::parseNewExpression() {
                                    std::move(*allocatedTypeName),
                                    std::move(constructorArguments), nullptr,
                                    false);
-    return makeExpression<NewExpr>(newKeywordToken.line, newKeywordToken.column,
-                                   std::move(*allocatedTypeName),
-                                   std::move(constructorArguments), nullptr,
-                                   false);
   }
 
   if (matchToken(TokenType::LEFTBRACKET)) {
@@ -975,10 +988,6 @@ ExprPtr TDParser::parseNewExpression() {
                       "Expected ']' after array size in 'new' expression.")) {
       return nullptr;
     }
-    return makeExpression<NewExpr>(newKeywordToken.line, newKeywordToken.column,
-                                   std::move(*allocatedTypeName),
-                                   std::vector<ExprPtr>{},
-                                   std::move(arraySizeExpression), true);
     return makeExpression<NewExpr>(newKeywordToken.line, newKeywordToken.column,
                                    std::move(*allocatedTypeName),
                                    std::vector<ExprPtr>{},

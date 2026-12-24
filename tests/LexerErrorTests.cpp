@@ -87,8 +87,8 @@ TEST(LexerErrorTest, ReportsUnsupportedCharactersWithExactLocation) {
   expectLexError("int a = 1;\n    #bad\n  $more",
                  "At line 2, column 5: Unsupported character: #\n"
                  "At line 3, column 3: Unsupported character: $\n");
-  expectLexError("!a & b ~ c ? d",
-                 "At line 1, column 1: Unsupported character: !\n"
+  expectLexError("`a & b ~ c ? d",
+                 "At line 1, column 1: Unsupported character: `\n"
                  "At line 1, column 4: Unsupported character: &\n"
                  "At line 1, column 8: Unsupported character: ~\n"
                  "At line 1, column 12: Unsupported character: ?\n");

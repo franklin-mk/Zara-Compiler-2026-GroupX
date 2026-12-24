@@ -1,3 +1,4 @@
+
 #ifndef PARSER_AST_HPP
 #define PARSER_AST_HPP
 
@@ -19,12 +20,24 @@ enum class OperatorType {
   DIVIDE,
   GREATERTHAN,
   EQUAL,
+
+  // New comparison operators
+  NOTEQUAL,
+  LESSTHAN,
+  LESSEQUAL,
+  GREATEREQUAL,
+
+  // New logical operators
+  AND,
+  OR,
+  NOT,
 };
 
 enum class LiteralKind {
   INT,
   FLOAT,
   STRING,
+  BOOL,
 };
 
 [[nodiscard]] constexpr std::string_view
@@ -42,6 +55,20 @@ operatorToString(OperatorType operatorType) noexcept {
     return ">";
   case OperatorType::EQUAL:
     return "==";
+  case OperatorType::NOTEQUAL:
+    return "!=";
+  case OperatorType::LESSTHAN:
+    return "<";
+  case OperatorType::LESSEQUAL:
+    return "<=";
+  case OperatorType::GREATEREQUAL:
+    return ">=";
+  case OperatorType::AND:
+    return "&&";
+  case OperatorType::OR:
+    return "||";
+  case OperatorType::NOT:
+    return "!";
   }
   return "?";
 }
@@ -55,6 +82,8 @@ literalKindToString(LiteralKind literalKind) noexcept {
     return "float";
   case LiteralKind::STRING:
     return "string";
+  case LiteralKind::BOOL:
+    return "bool";
   }
   return "literal";
 }

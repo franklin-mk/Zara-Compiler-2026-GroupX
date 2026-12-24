@@ -194,6 +194,9 @@ SynthesizedAttr SDTTranslator::translateExpr(const zara::ast::Expr &expr) {
           case zara::ast::LiteralKind::STRING:
             out.type = zara::semantic::Type::String();
             break;
+          case zara::ast::LiteralKind::BOOL:
+            out.type = zara::semantic::Type::Bool();
+            break;
           }
           return out;
         } else if constexpr (std::is_same_v<T, zara::ast::IdentifierExpr>) {
@@ -220,7 +223,13 @@ SynthesizedAttr SDTTranslator::translateExpr(const zara::ast::Expr &expr) {
           out.place = newTemp();
 
           if (node.operatorType == zara::ast::OperatorType::GREATERTHAN ||
-              node.operatorType == zara::ast::OperatorType::EQUAL) {
+              node.operatorType == zara::ast::OperatorType::GREATEREQUAL ||
+              node.operatorType == zara::ast::OperatorType::LESSTHAN ||
+              node.operatorType == zara::ast::OperatorType::LESSEQUAL ||
+              node.operatorType == zara::ast::OperatorType::EQUAL ||
+              node.operatorType == zara::ast::OperatorType::NOTEQUAL ||
+              node.operatorType == zara::ast::OperatorType::AND ||
+              node.operatorType == zara::ast::OperatorType::OR) {
             out.type = zara::semantic::Type::Bool();
           } else if (left.type.kind == zara::semantic::TypeKind::Float ||
                      right.type.kind == zara::semantic::TypeKind::Float) {
