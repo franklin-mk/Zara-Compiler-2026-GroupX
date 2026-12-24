@@ -35,10 +35,47 @@ TEST(SDTTranslatorTests, TranslatesArithmeticExpressionsWithPrecedence) {
     int c = a + b * 4 - 1;
   )");
 
-  EXPECT_NE(ir.find("t0 = b * 4"), std::string::npos);
-  EXPECT_NE(ir.find("t1 = a + t0"), std::string::npos);
-  EXPECT_NE(ir.find("t2 = t1 - 1"), std::string::npos);
-  EXPECT_NE(ir.find("c = t2"), std::string::npos);
+  const std::string expected =
+      "a = 2\n"
+      "b = 3\n"
+      "t0 = b * 4\n"
+      "t1 = a + t0\n"
+      "t2 = t1 - 1\n"
+      "c = t2\n";
+
+  EXPECT_EQ(ir, expected);
+}
+
+TEST(SDTTranslatorTests, TranslatesBoolAndExtendedOperatorsExactly) {
+  const std::string ir = translateSource(R"(
+    int a = 1;
+    int b = 2;
+    bool c = a < b && a <= b;
+    bool d = a > b || a >= b;
+    bool e = a == b;
+    bool f = a != b;
+    bool g = !true;
+  )");
+
+  const std::string expected =
+      "a = 1\n"
+      "b = 2\n"
+      "t0 = a < b\n"
+      "t1 = a <= b\n"
+      "t2 = t0 && t1\n"
+      "c = t2\n"
+      "t3 = a > b\n"
+      "t4 = a >= b\n"
+      "t5 = t3 || t4\n"
+      "d = t5\n"
+      "t6 = a == b\n"
+      "e = t6\n"
+      "t7 = a != b\n"
+      "f = t7\n"
+      "t8 = !true\n"
+      "g = t8\n";
+
+  EXPECT_EQ(ir, expected);
 }
 
 TEST(SDTTranslatorTests, TranslatesIfElseAndDoWhileAndForLoops) {
@@ -57,12 +94,34 @@ TEST(SDTTranslatorTests, TranslatesIfElseAndDoWhileAndForLoops) {
     }
   )");
 
-  EXPECT_NE(ir.find("ifFalse"), std::string::npos);
-  EXPECT_NE(ir.find("L_else_"), std::string::npos);
-  EXPECT_NE(ir.find("L_do_"), std::string::npos);
-  EXPECT_NE(ir.find("ifTrue"), std::string::npos);
-  EXPECT_NE(ir.find("L_for_cond_"), std::string::npos);
-  EXPECT_NE(ir.find("L_for_end_"), std::string::npos);
+  const std::string expected =
+      "x = 10\n"
+      "t0 = x > 5\n"
+      "ifFalse t0 goto L_else_0\n"
+      "t1 = x - 1\n"
+      "x = t1\n"
+      "goto L_end_1\n"
+      "L_else_0:\n"
+      "t2 = x + 1\n"
+      "x = t2\n"
+      "L_end_1:\n"
+      "L_do_2:\n"
+      "t3 = x - 1\n"
+      "x = t3\n"
+      "t4 = x > 0\n"
+      "ifTrue t4 goto L_do_2\n"
+      "i = 0\n"
+      "L_for_cond_3:\n"
+      "t5 = i > 0\n"
+      "ifFalse t5 goto L_for_end_4\n"
+      "t6 = x + i\n"
+      "x = t6\n"
+      "t7 = i - 1\n"
+      "i = t7\n"
+      "goto L_for_cond_3\n"
+      "L_for_end_4:\n";
+
+  EXPECT_EQ(ir, expected);
 }
 
 TEST(SDTTranslatorTests, TranslatesFunctionDeclarationReturnAndCall) {
@@ -74,10 +133,17 @@ TEST(SDTTranslatorTests, TranslatesFunctionDeclarationReturnAndCall) {
     int ans = compute(3, 4);
   )");
 
-  EXPECT_NE(ir.find("begin_func compute(int a, int b)"), std::string::npos);
-  EXPECT_NE(ir.find("return result"), std::string::npos);
-  EXPECT_NE(ir.find("end_func compute"), std::string::npos);
-  EXPECT_NE(ir.find("param 3"), std::string::npos);
-  EXPECT_NE(ir.find("param 4"), std::string::npos);
-  EXPECT_NE(ir.find("call compute, 2"), std::string::npos);
+  const std::string expected =
+      "begin_func compute(int a, int b)\n"
+      "t0 = a * b\n"
+      "t1 = t0 - 2\n"
+      "result = t1\n"
+      "return result\n"
+      "end_func compute\n"
+      "param 3\n"
+      "param 4\n"
+      "t2 = call compute, 2\n"
+      "ans = t2\n";
+
+  EXPECT_EQ(ir, expected);
 }

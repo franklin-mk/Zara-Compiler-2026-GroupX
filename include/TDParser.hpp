@@ -1,3 +1,4 @@
+
 #ifndef TDPARSER_HPP
 #define TDPARSER_HPP
 
@@ -72,15 +73,23 @@ private:
   [[nodiscard]] zara::ast::StmtPtr parseReturnStatement();
   [[nodiscard]] std::optional<zara::ast::BlockStmt> parseBlockStatement();
   [[nodiscard]] zara::ast::StmtPtr parseExpressionStatement();
+
   [[nodiscard]] zara::ast::ExprPtr
   parseLeftAssociativeBinary(ExprParserFn parseOperand,
                              std::initializer_list<TokenType> operatorTokens);
+
   [[nodiscard]] bool
   parseCommaSeparatedExpressions(TokenType closingToken,
                                  std::string_view missingClosingMessage,
                                  std::vector<zara::ast::ExprPtr> &elements);
+
   [[nodiscard]] zara::ast::ExprPtr parseExpression();
   [[nodiscard]] zara::ast::ExprPtr parseAssignment();
+
+  // Logical operator precedence
+  [[nodiscard]] zara::ast::ExprPtr parseLogicalOr();
+  [[nodiscard]] zara::ast::ExprPtr parseLogicalAnd();
+
   [[nodiscard]] zara::ast::ExprPtr parseEquality();
   [[nodiscard]] zara::ast::ExprPtr parseRelational();
   [[nodiscard]] zara::ast::ExprPtr parseAdditive();
@@ -90,6 +99,7 @@ private:
   [[nodiscard]] zara::ast::ExprPtr parsePrimary();
   [[nodiscard]] zara::ast::ExprPtr parseInitializerList();
   [[nodiscard]] zara::ast::ExprPtr parseNewExpression();
+
   [[nodiscard]] bool
   parseArgumentList(std::vector<zara::ast::ExprPtr> &arguments);
 

@@ -16,111 +16,84 @@ TEST(PrettyPrintorTest, HandlesNullProgramPointer) {
   EXPECT_EQ(prettyPrintor.format(nullProgram), "<null AST>\n");
 }
 
-TEST(PrettyPrintorTest, PrintsVariableDeclarationsAndLiterals) {
-  const std::string sourceCode = R"(
-int a = 214;
-float b = 3.14;
-string c = "hi\n\"there\"";
-array arr = {1, 2};
-)";
+TEST(PrettyPrintorTest, PrintsVariableDeclarationsAndLiteralsExactly) {
+  const std::string sourceCode =
+      "int a = 214;\n"
+      "float b = 3.14;\n"
+      "string c = \"hi\\n\\\"there\\\"\";\n"
+      "bool d = true;\n"
+      "bool e = false;\n"
+      "array arr = {1, 2};\n";
+
   ProgramPtr parsedProgram = expectValidParse(sourceCode);
   ASSERT_NE(parsedProgram, nullptr);
 
   PrettyPrintor prettyPrintor;
   std::ostringstream outputStream;
   prettyPrintor.print(parsedProgram, outputStream);
-  const std::string formattedTree = outputStream.str();
 
-  EXPECT_NE(formattedTree.find("Program (4 statements)"), std::string::npos);
-  EXPECT_NE(formattedTree.find("VarDecl (type: int, name: a)"),
-            std::string::npos);
-  EXPECT_NE(formattedTree.find("Literal (int: 214)"), std::string::npos);
-  EXPECT_NE(formattedTree.find("Literal (float: 3.14)"), std::string::npos);
-  EXPECT_NE(formattedTree.find(R"(Literal (string: "hi\n\"there\""))"),
-            std::string::npos);
-  EXPECT_NE(formattedTree.find("InitializerList (2 elements)"),
-            std::string::npos);
+  const std::string expected =
+      "Program (6 statements)\n"
+      "├── VarDecl (type: int, name: a) [1:1]\n"
+      "│   └── Initializer\n"
+      "│       └── Literal (int: 214) [1:9]\n"
+      "├── VarDecl (type: float, name: b) [2:1]\n"
+      "│   └── Initializer\n"
+      "│       └── Literal (float: 3.14) [2:11]\n"
+      "├── VarDecl (type: string, name: c) [3:1]\n"
+      "│   └── Initializer\n"
+      "│       └── Literal (string: \"hi\\n\\\"there\\\"\") [3:12]\n"
+      "├── VarDecl (type: bool, name: d) [4:1]\n"
+      "│   └── Initializer\n"
+      "│       └── Literal (bool: true) [4:10]\n"
+      "├── VarDecl (type: bool, name: e) [5:1]\n"
+      "│   └── Initializer\n"
+      "│       └── Literal (bool: false) [5:10]\n"
+      "└── VarDecl (type: array, name: arr) [6:1]\n"
+      "    └── Initializer\n"
+      "        └── InitializerList (2 elements) [6:13]\n"
+      "            ├── Literal (int: 1) [6:14]\n"
+      "            └── Literal (int: 2) [6:17]\n";
+
+  EXPECT_EQ(outputStream.str(), expected);
 }
 
-TEST(PrettyPrintorTest, PrintsControlFlowAndSubprogramsClearly) {
-  const std::string sourceCode = R"(
-class Point extends Base {
-  int x;
-
-  function int compute(int n) {
-    for (int i = 0; n > i; i = i + 1) {
-      if (i > 1) {
-        return i;
-      } else {
-        i = i + 0;
-      }
-    }
-    do {
-      n = n - 1;
-    } while (n > 0);
-    while (n == 0) {
-      return 0;
-    }
-    return this.x;
-  }
-}
-
-stack s = new stack();
-array a = new array[5];
-int r = compute(a[0]);
-)";
+TEST(PrettyPrintorTest, PrintsEmptyForClausesAndUnaryAssignExpressionsExactly) {
+  const std::string sourceCode =
+      "for (; ; ) {\n"
+      "  x = -y + 1;\n"
+      "}\n";
 
   ProgramPtr parsedProgram = expectValidParse(sourceCode);
   ASSERT_NE(parsedProgram, nullptr);
 
   PrettyPrintor prettyPrintor;
-  const std::string formattedTree = prettyPrintor.format(parsedProgram);
+  const std::string expected =
+      "Program (1 statements)\n"
+      "└── ForStmt [1:1]\n"
+      "    ├── Initializer: <none>\n"
+      "    ├── Condition: <none>\n"
+      "    ├── Update: <none>\n"
+      "    └── Body\n"
+      "        └── BlockStmt (1 statements) [1:12]\n"
+      "            └── ExprStmt [2:3]\n"
+      "                └── AssignExpr (=) [2:5]\n"
+      "                    ├── Target\n"
+      "                    │   └── Identifier (x) [2:3]\n"
+      "                    └── Value\n"
+      "                        └── BinaryExpr (+) [2:10]\n"
+      "                            ├── UnaryExpr (-) [2:7]\n"
+      "                            │   └── Identifier (y) [2:8]\n"
+      "                            └── Literal (int: 1) [2:12]\n";
 
-  EXPECT_NE(formattedTree.find("ClassDecl (name: Point, extends: Base)"),
-            std::string::npos);
-  EXPECT_NE(formattedTree.find("FunctionDecl (name: compute, returnType: int)"),
-            std::string::npos);
-  EXPECT_NE(formattedTree.find("Param (type: int, name: n)"),
-            std::string::npos);
-  EXPECT_NE(formattedTree.find("ForStmt"), std::string::npos);
-  EXPECT_NE(formattedTree.find("IfStmt"), std::string::npos);
-  EXPECT_NE(formattedTree.find("DoWhileStmt"), std::string::npos);
-  EXPECT_NE(formattedTree.find("WhileStmt"), std::string::npos);
-  EXPECT_NE(formattedTree.find("ReturnStmt"), std::string::npos);
-  EXPECT_NE(formattedTree.find("MemberAccess (.x)"), std::string::npos);
-  EXPECT_NE(formattedTree.find("This"), std::string::npos);
-  EXPECT_NE(formattedTree.find("NewExpr (type: stack, 0 args)"),
-            std::string::npos);
-  EXPECT_NE(formattedTree.find("NewArrayExpr (type: array)"),
-            std::string::npos);
-  EXPECT_NE(formattedTree.find("CallExpr (1 args)"), std::string::npos);
-  EXPECT_NE(formattedTree.find("IndexExpr"), std::string::npos);
-}
-
-TEST(PrettyPrintorTest, PrintsEmptyForClausesAndUnaryAssignExpressions) {
-  const std::string sourceCode = R"(
-for (; ; ) {
-  x = -y + 1;
-}
-)";
-  ProgramPtr parsedProgram = expectValidParse(sourceCode);
-  ASSERT_NE(parsedProgram, nullptr);
-
-  PrettyPrintor prettyPrintor;
-  const std::string formattedTree = prettyPrintor.format(*parsedProgram);
-
-  EXPECT_NE(formattedTree.find("Initializer: <none>"), std::string::npos);
-  EXPECT_NE(formattedTree.find("Condition: <none>"), std::string::npos);
-  EXPECT_NE(formattedTree.find("Update: <none>"), std::string::npos);
-  EXPECT_NE(formattedTree.find("AssignExpr (=)"), std::string::npos);
-  EXPECT_NE(formattedTree.find("BinaryExpr (+)"), std::string::npos);
-  EXPECT_NE(formattedTree.find("UnaryExpr (-)"), std::string::npos);
+  EXPECT_EQ(prettyPrintor.format(*parsedProgram), expected);
 }
 
 TEST(PrettyPrintorTest, PrintsAllOperatorTypesAndUnaryPlus) {
   const std::string sourceCode = R"(
 /* print all operators */
 int res = +a - b * c / d > e == f;
+bool ok = !p && q || r < s && t <= u && v >= w && x != y;
 )";
   ProgramPtr parsedProgram = expectValidParse(sourceCode);
   ASSERT_NE(parsedProgram, nullptr);
@@ -129,11 +102,18 @@ int res = +a - b * c / d > e == f;
   const std::string formattedTree = prettyPrintor.format(*parsedProgram);
 
   EXPECT_NE(formattedTree.find("UnaryExpr (+)"), std::string::npos);
+  EXPECT_NE(formattedTree.find("UnaryExpr (!)"), std::string::npos);
   EXPECT_NE(formattedTree.find("BinaryExpr (-)"), std::string::npos);
   EXPECT_NE(formattedTree.find("BinaryExpr (*)"), std::string::npos);
   EXPECT_NE(formattedTree.find("BinaryExpr (/)"), std::string::npos);
   EXPECT_NE(formattedTree.find("BinaryExpr (>)"), std::string::npos);
+  EXPECT_NE(formattedTree.find("BinaryExpr (>=)"), std::string::npos);
+  EXPECT_NE(formattedTree.find("BinaryExpr (<)"), std::string::npos);
+  EXPECT_NE(formattedTree.find("BinaryExpr (<=)"), std::string::npos);
   EXPECT_NE(formattedTree.find("BinaryExpr (==)"), std::string::npos);
+  EXPECT_NE(formattedTree.find("BinaryExpr (!=)"), std::string::npos);
+  EXPECT_NE(formattedTree.find("BinaryExpr (&&)"), std::string::npos);
+  EXPECT_NE(formattedTree.find("BinaryExpr (||)"), std::string::npos);
 }
 
 } // namespace

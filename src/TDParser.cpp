@@ -1,3 +1,4 @@
+
 #include "TDParser.hpp"
 
 #include <algorithm>
@@ -779,10 +780,12 @@ bool TDParser::parseCommaSeparatedExpressions(
   return consumeToken(closingToken, missingClosingMessage).has_value();
 }
 
-ExprPtr TDParser::parseExpression() { return parseAssignment(); }
+ExprPtr TDParser::parseExpression() {
+  return parseAssignment();
+}
 
 ExprPtr TDParser::parseAssignment() {
-  ExprPtr targetExpression = parseEquality();
+  ExprPtr targetExpression = parseLogicalOr();
   if (!targetExpression) {
     return nullptr;
   }
@@ -803,6 +806,18 @@ ExprPtr TDParser::parseAssignment() {
   }
 
   return targetExpression;
+}
+
+// Logical OR has lower precedence than logical AND.
+ExprPtr TDParser::parseLogicalOr() {
+  return parseLeftAssociativeBinary(
+      &TDParser::parseLogicalAnd, {TokenType::OR});
+}
+
+// Logical AND has higher precedence than logical OR.
+ExprPtr TDParser::parseLogicalAnd() {
+  return parseLeftAssociativeBinary(
+      &TDParser::parseEquality, {TokenType::AND});
 }
 
 ExprPtr TDParser::parseEquality() {
@@ -826,7 +841,8 @@ ExprPtr TDParser::parseAdditive() {
 
 ExprPtr TDParser::parseMultiplicative() {
   return parseLeftAssociativeBinary(
-      &TDParser::parseUnary, {TokenType::MULTIPLICATION, TokenType::DIVISION});
+      &TDParser::parseUnary,
+      {TokenType::MULTIPLICATION, TokenType::DIVISION});
 }
 
 ExprPtr TDParser::parseUnary() {

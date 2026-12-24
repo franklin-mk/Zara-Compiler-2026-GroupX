@@ -126,6 +126,8 @@
 
 %type <zara::ast::ExprPtr> expression
 %type <zara::ast::ExprPtr> assignment
+%type <zara::ast::ExprPtr> logical_or
+%type <zara::ast::ExprPtr> logical_and
 %type <zara::ast::ExprPtr> equality
 %type <zara::ast::ExprPtr> relational
 %type <zara::ast::ExprPtr> additive
@@ -135,6 +137,8 @@
 %type <zara::ast::ExprPtr> primary
 %type <zara::ast::ExprPtr> statement_expression
 %type <zara::ast::ExprPtr> statement_assignment
+%type <zara::ast::ExprPtr> statement_logical_or
+%type <zara::ast::ExprPtr> statement_logical_and
 %type <zara::ast::ExprPtr> statement_equality
 %type <zara::ast::ExprPtr> statement_relational
 %type <zara::ast::ExprPtr> statement_additive
@@ -203,11 +207,11 @@ block_item:
   ;
 
 statement:
-     variable_declaration {
-        $$ = makeStatement<VarDeclStmt>(
-            $1.line, $1.column, std::move($1));
-      }
-  |  if_statement { $$ = std::move($1); }
+    variable_declaration {
+      $$ = makeStatement<VarDeclStmt>(
+          $1.line, $1.column, std::move($1));
+    }
+  | if_statement { $$ = std::move($1); }
   | for_statement { $$ = std::move($1); }
   | while_statement { $$ = std::move($1); }
   | do_while_statement { $$ = std::move($1); }
@@ -336,12 +340,30 @@ statement_expression:
   ;
 
 statement_assignment:
-    statement_equality { $$ = std::move($1); }
-  | statement_equality ASSIGNMENT assignment {
+    statement_logical_or { $$ = std::move($1); }
+  | statement_logical_or ASSIGNMENT assignment {
       if (!BUParser::isAssignableTarget($1.get())) {
         throw parser::syntax_error(@2, "Invalid assignment target.");
       }
       $$ = makeExpression<AssignExpr>(buLine(@2), buColumn(@2),
+                                      std::move($1), std::move($3));
+    }
+  ;
+
+statement_logical_or:
+    statement_logical_and { $$ = std::move($1); }
+  | statement_logical_or OR logical_and {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::OR,
+                                      std::move($1), std::move($3));
+    }
+  ;
+
+statement_logical_and:
+    statement_equality { $$ = std::move($1); }
+  | statement_logical_and AND equality {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::AND,
                                       std::move($1), std::move($3));
     }
   ;
@@ -618,12 +640,30 @@ expression:
   ;
 
 assignment:
-    equality { $$ = std::move($1); }
-  | equality ASSIGNMENT assignment {
+    logical_or { $$ = std::move($1); }
+  | logical_or ASSIGNMENT assignment {
       if (!BUParser::isAssignableTarget($1.get())) {
         throw parser::syntax_error(@2, "Invalid assignment target.");
       }
       $$ = makeExpression<AssignExpr>(buLine(@2), buColumn(@2),
+                                      std::move($1), std::move($3));
+    }
+  ;
+
+logical_or:
+    logical_and { $$ = std::move($1); }
+  | logical_or OR logical_and {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::OR,
+                                      std::move($1), std::move($3));
+    }
+  ;
+
+logical_and:
+    equality { $$ = std::move($1); }
+  | logical_and AND equality {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::AND,
                                       std::move($1), std::move($3));
     }
   ;
