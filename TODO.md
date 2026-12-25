@@ -26,12 +26,19 @@
 
 - [x] **Additional demo programs:** Expanded `demos/` to 6 passing programs covering the full grammar (`main.zara`, `elsematching.zara`, `control_flow.zara`, `subprograms_and_classes.zara`, `logic_and_loops.zara`, and `arrays_and_vm.zara`).
 
+- [x] **Expanded Week 7 IR generation & validation tests (`tests/SDTTranslatorTests.cpp`):**
+  - *IR generation:* Added exact TAC tests for custom classes, inheritance, `this` member updates, class/array interactions, and stack initialization/operations (`push`, `pop`).
+  - *IR validation & error handling:* Verified meaningful error messages for unsupported binary/unary opcodes, division by zero, unknown functions, missing jump labels, and non-numeric operands, plus structured `IRInstruction` field and jump-target label assertions.
+  - *Scoping & temporary variables:* Added tests for nested scopes, variable shadowing, scope isolation across functions, and unique sequential temporary variable naming.
+  - *`TACInterpreter` sanity checks:* Paired direct IR assertions with `TACInterpreter::execute(...)` runtime checks on control flow, loops, function calls, and arithmetic.
+  - *Cleanup:* Refactored repeated `Lexer -> BUParser -> SemanticAnalyzer -> SDTTranslator` setup into a `translateToAttr()` helper.
+
 ## Pending (Weeks 8–11)
 
 - [ ] **Remaining work for Weeks 8–11:** Complete the upcoming course milestones beyond the Week 7 TAC IR and VM backend implementation.
 
 ## Verification
 
-- [x] Run the complete test suite after each major implementation change (**178/178 tests passing** via `ctest --test-dir build --output-on-failure`).
+- [x] Run the complete test suite after each major implementation change (**191/191 tests passing** via `ctest --test-dir build --output-on-failure`, including **21/21** in `SDTTranslatorTests`).
 - [x] Ensure the top-down and bottom-up parsers remain consistent in parsing behavior, precedence, associativity, and error reporting.
 - [x] Update project documentation (`README.md`) to reflect newly implemented Week 7 features and CLI usage instructions.

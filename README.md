@@ -146,7 +146,7 @@ ctest --test-dir build --output-on-failure
 
 ### Test Status
 
-**178/178 tests passing.**
+**191/191 tests passing** 
 
 The test suite covers:
 
@@ -155,8 +155,8 @@ The test suite covers:
 - Symbol table operations.
 - Semantic analysis.
 - Syntax-directed translation.
-- Three-Address Code generation.
-- TAC interpreter execution.
+- Three-Address Code generation, validation, scoping, and temporary variables.
+- TAC interpreter execution and sanity checks.
 
 ### Running Specific Tests
 
@@ -376,7 +376,12 @@ The `demos/` directory contains six sample programs demonstrating the supported 
 - Added the `--run` execution option.
 - Preserved automatic demo-directory scanning when no source files are provided.
 - Expanded the demo collection to six programs covering the full grammar.
-- Verified **178/178 tests passing**.
+- Expanded `SDTTranslatorTests` with **21/21** passing tests covering:
+  - Custom classes, inheritance, `this` member updates, class/array interactions, and stack operations (`push`, `pop`).
+  - IR validation and error handling (unsupported opcodes, division by zero, unknown functions, missing jump labels, non-numeric operands, and structured `IRInstruction` field checks).
+  - Scoping rules, variable shadowing, scope isolation across functions, and sequential temporary variable naming.
+  - `TACInterpreter` runtime sanity checks paired with direct IR assertions.
+- Verified **191/191 tests passing**.
 
 ## Known Limitations
 
