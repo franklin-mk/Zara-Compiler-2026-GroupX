@@ -1,157 +1,419 @@
-# Week 1: Overview of Compilers and Symbol Table
+# Zara Compiler (CCS 3207)
 
-## Overview
-This branch implements the **Week 1** milestone for the Zara Programming Language Compiler (CCS 3207), focusing on compiler fundamentals and a foundational **Symbol Table**.
+A compiler and Three-Address Code (TAC) interpreter for the **Zara** programming language, built for **CCS 3207: Compiler Construction (2026)**.
 
-## Objectives & Scope
-- **Supported Data Types:** `Integer`, `Float`, `String`, `Array`, and `Stack`.
-- **Core Symbol Table Operations:**
-  - **Add:** Insert new variables and subprograms with their types and scopes.
-  - **Update:** Modify attributes or values of existing entries.
-  - **Search:** Check whether an identifier exists in the symbol table.
-  - **Retrieve:** Fetch stored metadata (data type, category, scope) for a given identifier.
-- **Zara Test Program:** Demonstrates variable declarations across all five data types alongside subprogram definitions and verifies symbol table accuracy.
-# Zara Compiler Front End
+The project covers **Weeks 1–7**, progressing from lexical analysis and parsing to semantic analysis, Three-Address Code (IR) generation, and execution using a built-in virtual machine.
 
-A front end for the Zara programming language, built for CCS 3207. The project
-now covers the first five milestones: the lexer, the lexeme intern table, the
-hand-written top-down parser, an equivalent GNU Bison bottom-up parser, and
-an initial AST-based semantic analyzer.
+## Compiler Pipeline
 
-## Pipeline
-
+```text
+Source Text
+    |
+    v
+Flex Lexer (src/lex.l)
+    |
+    v
+Tokens + Lexeme Intern Table
+    |
+    v
+TDParser (Recursive Descent) or BUParser (GNU Bison)
+    |
+    v
+zara::ast (Variant-Based AST)
+    |
+    v
+PrettyPrintor
+    |
+    v
+SemanticAnalyzer (Weeks 5–6, unified typed/scoped SymbolTable)
+    |
+    v
+SDTTranslator -> Three-Address Code (TAC) IR (Week 7)
+    |
+    v
+TACInterpreter / VM (optional --run execution)
 ```
-source text
-    -> Flex lexer (src/lex.l)
-    -> tokens + lexeme intern table
-    -> TDParser (recursive descent) or BUParser (GNU Bison)
-    -> zara::ast variant-based AST
-    -> PrettyPrintor
+
+Both parsers construct the same AST and produce diagnostics through `zara::diagnostics::printError`.
+
+The semantic analysis pass (`SemanticAnalyzer`) runs after parsing and reports issues such as:
+
+- Undeclared identifiers.
+- Variable redeclarations.
+- Type mismatches.
+- Invalid conditions.
+- Invalid function calls and arguments.
+- Invalid return statements.
+- Invalid array indexing and size expressions.
+
+## Supported Language
+
+### Types
+
+- `int`
+- `float`
+- `string`
+- `bool`
+- `array`
+- `stack`
+- User-defined class types, such as `Shape` and `Rectangle`.
+
+### Declarations
+
+- Initialized and uninitialized variable declarations.
+- Curly-brace initializer lists.
+
+```zara
+array values = {1, 2, 3};
 ```
 
-Both parsers build the same AST and produce diagnostics through
-`zara::diagnostics::printError`. The semantic pass (`SemanticAnalyzer`) runs
-after parsing and reports issues such as undeclared identifiers,
-redeclarations, type mismatches, invalid conditions, bad calls/arguments, and
-invalid return/index usage.
+- Dynamic array allocation.
 
-## Supported language
+```zara
+array values = new int[3];
+```
 
-- **Types:** `int`, `float`, `string`, `array`, `stack`, plus user-defined type
-  names (for example `Point`).
-- **Declarations:** initialized and uninitialized variables, including
-  initializer lists such as `array values = {1, 2, 3};`.
-- **Expressions:** integer, float, and string literals, identifiers, `this`,
-  unary `+`/`-`, binary `+`, `-`, `*`, `/`, `>`, `==`, assignment, calls,
-  member access, indexing, `new` constructor calls, `new type[size]`, and
-  parenthesized expressions.
-- **Control flow:** `if`/`else` (including `else if` chains), `while`,
-  `do`/`while`, and `for` loops with any combination of empty initializer,
-  condition, and update clauses.
-- **Subprograms:** `function` declarations with an optional return type,
-  parameter lists, and block bodies.
-- **Classes:** `class` declarations with optional `extends`, fields, and
-  methods.
+### Expressions and Operators
 
-Binary operators are limited to `>`, `==`, `+`, `-`, `*`, and `/`, matching the
-tokens currently provided by the lexer. Precedence from loosest to tightest is
-assignment, equality, relational, additive, multiplicative, unary, postfix, and
-primary.
+- Integer, floating-point, string, and boolean literals (`true` and `false`).
+- Identifiers and `this`.
+- Unary operators: `+`, `-`, `!`.
+- Arithmetic operators: `+`, `-`, `*`, `/`.
+- Relational operators: `<`, `<=`, `>`, `>=`.
+- Equality operators: `==`, `!=`.
+- Logical operators: `&&`, `||`.
+- Assignment expressions.
+- Function and constructor calls.
+- Member access.
+- Array indexing.
+- Object creation using `new`.
+- Parenthesized expressions.
+
+### Control Flow
+
+- `if` / `else`.
+- `else if` chains.
+- `while` loops.
+- `do` / `while` loops.
+- `for` loops with optional initializer, condition, and update clauses.
+
+### Functions and Classes
+
+- Function declarations with optional return types.
+- Parameter lists.
+- Recursive function calls.
+- Block-bodied functions.
+- Class declarations.
+- Optional class inheritance using `extends`.
+- Class fields and methods.
+
+### Operator Precedence
+
+Operators are evaluated according to the following precedence, from lowest to highest:
+
+1. Assignment
+2. Logical OR (`||`)
+3. Logical AND (`&&`)
+4. Equality (`==`, `!=`)
+5. Relational (`<`, `<=`, `>`, `>=`)
+6. Additive (`+`, `-`)
+7. Multiplicative (`*`, `/`)
+8. Unary (`+`, `-`, `!`)
+9. Postfix
+10. Primary
+
+Assignment is right-associative, while the parsers consistently resolve dangling `else` clauses by binding them to the nearest unmatched `if`.
 
 ## Build
 
-Requirements:
+### Requirements
 
-- CMake **3.25 or newer** (the declared `3.20` minimum is stale)
-- A C++26 compiler(g++)
-- Flex
-- GNU Bison **3.2 or newer**
-- GoogleTest (optional; without it `zara_tests` is silently omitted)
+- CMake **3.25 or newer** (the currently declared `3.20` minimum is stale).
+- A C++26-compatible compiler (`g++`).
+- Flex.
+- GNU Bison **3.2 or newer**.
+- GoogleTest (optional; without it, the `zara_tests` target is omitted).
 
-`src/main.cpp` currently uses reflection (`<meta>`, `^^`, splices) to derive
-token names, so building the `zara_compiler` executable additionally needs a
-compiler with reflection support such as GCC 16. The library and tests do not
-use reflection.
+**Compiler note:** `src/main.cpp` uses C++26 reflection (`<meta>`, `^^`, and splices) to derive token names. Building the `zara_compiler` executable therefore requires a compiler with reflection support, such as GCC 16. The library and tests do not use reflection.
 
-```sh
+### Build Commands
+
+```bash
 cmake -S . -B build
-cmake --build build --target zara_tests
-ctest --test-dir build --output-on-failure
 cmake --build build
+ctest --test-dir build --output-on-failure
 ```
 
-Run a single suite or test:
+### Test Status
 
-```sh
-ctest --test-dir build -R LexerTokenTest --output-on-failure
+**191/191 tests passing** 
+
+The test suite covers:
+
+- Lexical analysis.
+- Top-down and bottom-up parsing.
+- Symbol table operations.
+- Semantic analysis.
+- Syntax-directed translation.
+- Three-Address Code generation, validation, scoping, and temporary variables.
+- TAC interpreter execution and sanity checks.
+
+### Running Specific Tests
+
+Run a particular test suite:
+
+```bash
+ctest --test-dir build -R TACInterpreterTests --output-on-failure
+```
+
+Run tests matching a GoogleTest filter:
+
+```bash
 ./build/zara_tests --gtest_filter='ParserValidTest.*'
 ```
 
-## Running the driver
+## Running the Compiler
 
-`zara_compiler` accepts no file arguments. It scans every regular file in
-`demos/` (trying `../demos/` first, then `demos/`) and prints lexer/parser
-results. Run it from the repository root or from the build directory.
+The `zara_compiler` executable supports:
 
-```sh
-./build/zara_compiler                 # uses the Bison parser
-./build/zara_compiler --parser=bu     # explicit Bison parser
-./build/zara_compiler --parser=td     # hand-written top-down parser
+- Selecting the parser backend.
+- Compiling individual source files.
+- Compiling multiple source files.
+- Executing generated TAC using the built-in virtual machine.
+- Automatically scanning the `demos/` directory when no source files are supplied.
+
+The default parser backend is the Bison bottom-up parser.
+
+### Compile All Demo Programs
+
+```bash
+./build/zara_compiler
 ```
 
-The Bison parser is the default. Both backends are exercised by the parser
-tests, which also compare their pretty-printed ASTs.
+When no source-file arguments are supplied, the compiler scans regular files in `demos/`, trying `../demos/` first and then `demos/`.
 
-## Layout
+### Compile Specific Source Files
 
-- `src/lex.l` - Flex lexer. It generates `lex.yy.cc` in the build directory and
-  `Lexer` derives from `yyFlexLexer`.
-- `include/LexemeToSymbolTable.hpp` - the kinds of tokens whose text is stored
-  in the intern table. Keep this list and its tests in sync with the lexer.
-- `include/SymbolTable.hpp` - lexeme-only intern table (`add`, `update`,
-  `exists`, `operator[]`). It does not yet store types or scopes.
-- `src/TDParser.cpp` - Week 3 recursive-descent parser and the authoritative
-  grammar/error behaviour.
-- `src/BUParser.yy` - Week 4 GNU Bison grammar using a C++ skeleton
-  (`%language "c++"`, `api.value.type variant`, `api.token.constructor`,
-  `parse.error detailed`, `%locations`).
-- `include/BUParser.hpp`, `src/BUParser.cpp` - adapter that feeds existing
-  `Lexer` tokens into the Bison parser and exposes the same
-  `parse()`/`hasErrors()`/`errors()` interface as `TDParser`.
-- `include/Parser/AST.hpp` - the `std::variant` AST nodes and helpers.
-- `src/PrettyPrintor.cpp` - human-readable AST dump, including source locations.
-- `demos/` - sample Zara programs used by the driver.
+```bash
+./build/zara_compiler demos/control_flow.zara
+```
 
-## Week 4 notes
+Compile multiple files:
 
-- The Bison grammar lives in `src/BUParser.yy` and is generated into
-  `BUParser.tab.cc`/`BUParser.tab.hh` in the build directory.
-- The dangling-else conflict is resolved in favour of shifting `else`, so an
-  `else` binds to the nearest unmatched `if`, matching `TDParser`.
-- A statement may not start with an initializer list: a leading `{` always
-  begins a block, exactly like `TDParser`. Initializer lists remain valid in
-  every other expression position. The grammar uses a separate
-  statement-expression chain for this rule, which keeps the grammar free of
-  shift/reduce and reduce/reduce conflicts.
-- Semantic checks that `TDParser` performs while parsing (invalid assignment
-  targets, non-callable callees, invalid member-access targets, and
-  non-indexable expressions) are implemented as the same checks in Bison
-  actions and reported through the shared diagnostics helper.
-- Bison syntax errors carry the lookahead token's location and are reported as
-  `At line L, column C: message`.
+```bash
+./build/zara_compiler demos/logic_and_loops.zara demos/arrays_and_vm.zara
+```
 
-## Week 5 notes (semantic analysis)
+### Select a Parser Backend
 
-- `include/SemanticAnalyzer.hpp` / `src/SemanticAnalyzer.cpp` implement an
-  AST walk that builds scoped symbol tables and performs basic type checks.
-- The driver runs semantic analysis after a successful parse and reports
-  semantic diagnostics with source locations.
-- Current checks include undeclared identifiers, redeclarations in the same
-  scope, assignment/initializer type mismatches, numeric operator checks,
-  condition type checks, function call arity/type checks, return-context/type
-  checks, and basic array index validation.
+Use the bottom-up Bison parser:
 
-## Known limitations
+```bash
+./build/zara_compiler --parser=bu demos/main.zara
+```
 
-- Semantic analysis is intentionally lightweight (no full class/member type
-  resolution, no control-flow return completeness proof, no overloads).
+Use the top-down recursive-descent parser:
+
+```bash
+./build/zara_compiler --parser=td demos/main.zara
+```
+
+### Execute Generated TAC
+
+Use the `--run` option to execute the generated Three-Address Code using the built-in `TACInterpreter` virtual machine.
+
+```bash
+./build/zara_compiler --run demos/arrays_and_vm.zara
+```
+
+Combine execution with parser selection:
+
+```bash
+./build/zara_compiler --parser=td --run demos/logic_and_loops.zara
+```
+
+### Display CLI Help
+
+```bash
+./build/zara_compiler --help
+```
+
+## Project Structure
+
+```text
+.
+├── demos/
+│   ├── main.zara
+│   ├── elsematching.zara
+│   ├── control_flow.zara
+│   ├── subprograms_and_classes.zara
+│   ├── logic_and_loops.zara
+│   └── arrays_and_vm.zara
+│
+├── include/
+│   ├── Analyzer/
+│   ├── CodeGen/
+│   ├── Parser/
+│   ├── SDT/
+│   ├── BUParser.hpp
+│   ├── LexemeToSymbolTable.hpp
+│   ├── Lexer.hpp
+│   ├── SemanticAnalyzer.hpp
+│   └── SymbolTable.hpp
+│
+├── src/
+│   ├── Analyzer/
+│   ├── BUParser.cpp
+│   ├── BUParser.yy
+│   ├── Lexer.cpp
+│   ├── PrettyPrintor.cpp
+│   ├── SDTTranslator.cpp
+│   ├── SemanticAnalyzer.cpp
+│   ├── SymbolTable.cpp
+│   ├── TACInterpreter.cpp
+│   ├── TDParser.cpp
+│   ├── lex.l
+│   └── main.cpp
+│
+├── tests/
+│   ├── LexerTests.cpp
+│   ├── ParserTests.cpp
+│   ├── SymbolTableTests.cpp
+│   ├── SemanticAnalyzerTests.cpp
+│   ├── SDTTranslatorTests.cpp
+│   └── TACInterpreterTests.cpp
+│
+├── CMakeLists.txt
+├── README.md
+└── TODO.md
+```
+
+### Important Components
+
+| Component | Description |
+|---|---|
+| `src/lex.l` | Flex lexer specification. |
+| `src/Lexer.cpp` | Lexer implementation and token generation. |
+| `include/LexemeToSymbolTable.hpp` | Defines token kinds whose lexemes are stored in the intern table. |
+| `include/SymbolTable.hpp`, `src/SymbolTable.cpp` | Unified typed and scoped symbol table. |
+| `src/TDParser.cpp` | Week 3 recursive-descent parser. |
+| `src/BUParser.yy` | Week 4 GNU Bison grammar. |
+| `include/BUParser.hpp`, `src/BUParser.cpp` | Bottom-up parser adapter. |
+| `include/Parser/AST.hpp` | Variant-based AST nodes and helpers. |
+| `include/SemanticAnalyzer.hpp`, `src/SemanticAnalyzer.cpp` | Semantic analysis implementation. |
+| `include/Analyzer/` | Semantic types and semantic context. |
+| `include/SDT/`, `src/SDTTranslator.cpp` | Syntax-directed translation and TAC generation. |
+| `include/CodeGen/TACInterpreter.hpp`, `src/TACInterpreter.cpp` | TAC interpreter and virtual machine. |
+| `src/PrettyPrintor.cpp` | Human-readable AST output with source locations. |
+| `demos/` | Six sample Zara programs. |
+| `tests/` | GoogleTest suite. |
+
+## Demo Programs
+
+The `demos/` directory contains six sample programs demonstrating the supported language features.
+
+| Demo | Features Demonstrated |
+|---|---|
+| `main.zara` | Integer, float, string, stack, and array literals and declarations. |
+| `elsematching.zara` | Dangling-`else` resolution. |
+| `control_flow.zara` | `for`, `do`/`while`, `if`/`else if`/`else`, initializer lists, and arithmetic precedence. |
+| `subprograms_and_classes.zara` | Classes, inheritance, `this.member`, recursive factorial, and object construction. |
+| `logic_and_loops.zara` | Booleans, `&&`, `||`, `!`, unary `-`, `while`, and relational operators. |
+| `arrays_and_vm.zara` | Dynamic array allocation, indexed reads and writes, and function calls. |
+
+## Development Milestones
+
+### Weeks 1–3: Foundations and Top-Down Parsing
+
+- Implemented foundational lexeme interning and the Flex lexer.
+- Developed the recursive-descent parser (`TDParser`).
+- Established Zara's grammar and parser error-reporting behavior.
+- Implemented AST construction.
+
+### Week 4: Bottom-Up Parsing
+
+- Implemented the GNU Bison grammar in `src/BUParser.yy`.
+- Generated the Bison parser implementation.
+- Resolved dangling-`else` ambiguity in favor of shifting `else`, matching the top-down parser.
+- Ensured leading `{` begins a block while initializer lists remain valid in other expression positions.
+- Implemented parse-time semantic checks and shared location-aware diagnostics.
+- Added error recovery for multiple syntax errors per run.
+
+### Week 5: Semantic Analysis
+
+- Implemented AST-based semantic analysis.
+- Added type checking and scope validation.
+- Added diagnostics for:
+  - Undeclared identifiers.
+  - Same-scope redeclarations.
+  - Assignment and initializer type mismatches.
+  - Arithmetic, relational, equality, logical, and unary operator errors.
+  - Invalid conditions.
+  - Function call arity and argument mismatches.
+  - Invalid return contexts and return types.
+  - Array index and size validation.
+
+### Week 6: Unified Symbol Table and Syntax-Directed Translation
+
+- Unified the typed/scoped `SymbolTable` with `SemanticContext`.
+- Removed duplicated scope management from `SemanticContext`.
+- Expanded semantic analyzer test coverage.
+- Established the `SDTTranslator` foundation using synthesized attributes.
+
+### Week 7: TAC Generation, VM, CLI, and Demos
+
+- Completed Three-Address Code generation using `SDTTranslator`.
+- Added TAC translation for:
+  - Expressions and assignments.
+  - Boolean and logical operations.
+  - Conditional statements.
+  - `while`, `do`/`while`, and `for` loops.
+  - Functions and class methods.
+  - Arrays.
+- Implemented `zara::codegen::TACInterpreter` as an in-memory virtual machine.
+- Added support for globals, function call stacks, arithmetic, relational and logical operations, control flow, arrays, and object member operations.
+- Added command-line source-file arguments.
+- Added the `--run` execution option.
+- Preserved automatic demo-directory scanning when no source files are provided.
+- Expanded the demo collection to six programs covering the full grammar.
+- Expanded `SDTTranslatorTests` with **21/21** passing tests covering:
+  - Custom classes, inheritance, `this` member updates, class/array interactions, and stack operations (`push`, `pop`).
+  - IR validation and error handling (unsupported opcodes, division by zero, unknown functions, missing jump labels, non-numeric operands, and structured `IRInstruction` field checks).
+  - Scoping rules, variable shadowing, scope isolation across functions, and sequential temporary variable naming.
+  - `TACInterpreter` runtime sanity checks paired with direct IR assertions.
+- Verified **191/191 tests passing**.
+
+## Known Limitations
+
+- Semantic analysis does not yet provide complete class/member type resolution.
+- Control-flow return completeness is not fully verified.
+- Function overloading is not yet implemented.
+- The `TACInterpreter` executes TAC directly in memory rather than generating native x86-64 or C code.
+- Top-level `return` statements outside functions are rejected by semantic analysis. Programs should place return statements inside functions.
+
+## Future Work
+
+Refer to [`TODO.md`](TODO.md) for outstanding tasks and planned improvements.
+
+## Testing and Verification
+
+Run the complete test suite after making changes:
+
+```bash
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Keep both parser implementations consistent in:
+
+- Grammar and AST construction.
+- Operator precedence and associativity.
+- Dangling-`else` resolution.
+- Syntax error reporting and recovery.
+
+---
+
+**Course:** CCS 3207 – Compiler Construction  
+**Project:** Zara Compiler  
+**Academic Year:** 2026  
+**Milestone:** Week 7 – Three-Address Code Generation and Execution

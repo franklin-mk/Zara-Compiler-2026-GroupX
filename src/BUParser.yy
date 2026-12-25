@@ -57,12 +57,14 @@
 %token <std::string> INTEGERLIT "integer literal"
 %token <std::string> FLOATLIT "float literal"
 %token <std::string> STRINGLIT "string literal"
+%token <std::string> BOOLLIT "boolean literal"
 %token <std::string> IDENTIFIER "identifier"
 
 // Keywords.
 %token STRINGKW "string"
 %token FLOATKW "float"
 %token INTEGERKW "int"
+%token BOOLKW "bool"
 %token ARRAYKW "array"
 %token STACKKW "stack"
 %token IF "if"
@@ -80,6 +82,13 @@
 // Operators and delimiters.
 %token ASSIGNMENT "="
 %token EQUALITY "=="
+%token NOTEQUAL "!="
+%token GREATEREQUAL ">="
+%token LESSTHAN "<"
+%token LESSEQUAL "<="
+%token AND "&&"
+%token OR "||"
+%token NOT "!"
 %token MULTIPLICATION "*"
 %token DIVISION "/"
 %token SUBTRACTION "-"
@@ -117,6 +126,8 @@
 
 %type <zara::ast::ExprPtr> expression
 %type <zara::ast::ExprPtr> assignment
+%type <zara::ast::ExprPtr> logical_or
+%type <zara::ast::ExprPtr> logical_and
 %type <zara::ast::ExprPtr> equality
 %type <zara::ast::ExprPtr> relational
 %type <zara::ast::ExprPtr> additive
@@ -126,6 +137,8 @@
 %type <zara::ast::ExprPtr> primary
 %type <zara::ast::ExprPtr> statement_expression
 %type <zara::ast::ExprPtr> statement_assignment
+%type <zara::ast::ExprPtr> statement_logical_or
+%type <zara::ast::ExprPtr> statement_logical_and
 %type <zara::ast::ExprPtr> statement_equality
 %type <zara::ast::ExprPtr> statement_relational
 %type <zara::ast::ExprPtr> statement_additive
@@ -194,11 +207,11 @@ block_item:
   ;
 
 statement:
-     variable_declaration {
-        $$ = makeStatement<VarDeclStmt>(
-            $1.line, $1.column, std::move($1));
-      }
-  |  if_statement { $$ = std::move($1); }
+    variable_declaration {
+      $$ = makeStatement<VarDeclStmt>(
+          $1.line, $1.column, std::move($1));
+    }
+  | if_statement { $$ = std::move($1); }
   | for_statement { $$ = std::move($1); }
   | while_statement { $$ = std::move($1); }
   | do_while_statement { $$ = std::move($1); }
@@ -327,12 +340,30 @@ statement_expression:
   ;
 
 statement_assignment:
-    statement_equality { $$ = std::move($1); }
-  | statement_equality ASSIGNMENT assignment {
+    statement_logical_or { $$ = std::move($1); }
+  | statement_logical_or ASSIGNMENT assignment {
       if (!BUParser::isAssignableTarget($1.get())) {
         throw parser::syntax_error(@2, "Invalid assignment target.");
       }
       $$ = makeExpression<AssignExpr>(buLine(@2), buColumn(@2),
+                                      std::move($1), std::move($3));
+    }
+  ;
+
+statement_logical_or:
+    statement_logical_and { $$ = std::move($1); }
+  | statement_logical_or OR logical_and {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::OR,
+                                      std::move($1), std::move($3));
+    }
+  ;
+
+statement_logical_and:
+    statement_equality { $$ = std::move($1); }
+  | statement_logical_and AND equality {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::AND,
                                       std::move($1), std::move($3));
     }
   ;
@@ -344,6 +375,11 @@ statement_equality:
                                       OperatorType::EQUAL,
                                       std::move($1), std::move($3));
     }
+  | statement_equality NOTEQUAL relational {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::NOTEQUAL,
+                                      std::move($1), std::move($3));
+    }
   ;
 
 statement_relational:
@@ -351,6 +387,21 @@ statement_relational:
   | statement_relational GREATERTHAN additive {
       $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
                                       OperatorType::GREATERTHAN,
+                                      std::move($1), std::move($3));
+    }
+  | statement_relational GREATEREQUAL additive {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::GREATEREQUAL,
+                                      std::move($1), std::move($3));
+    }
+  | statement_relational LESSTHAN additive {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::LESSTHAN,
+                                      std::move($1), std::move($3));
+    }
+  | statement_relational LESSEQUAL additive {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::LESSEQUAL,
                                       std::move($1), std::move($3));
     }
   ;
@@ -393,6 +444,10 @@ statement_unary:
       $$ = makeExpression<UnaryExpr>(buLine(@1), buColumn(@1),
                                      OperatorType::SUBTRACT, std::move($2));
     }
+  | NOT unary {
+      $$ = makeExpression<UnaryExpr>(buLine(@1), buColumn(@1),
+                                     OperatorType::NOT, std::move($2));
+    }
   ;
 
 statement_postfix:
@@ -433,6 +488,10 @@ statement_primary:
   | STRINGLIT {
       $$ = makeExpression<LiteralExpr>(buLine(@1), buColumn(@1),
                                        LiteralKind::STRING, std::move($1));
+    }
+  | BOOLLIT {
+      $$ = makeExpression<LiteralExpr>(buLine(@1), buColumn(@1),
+                                       LiteralKind::BOOL, std::move($1));
     }
   | IDENTIFIER {
       $$ = makeExpression<IdentifierExpr>(buLine(@1), buColumn(@1),
@@ -570,6 +629,7 @@ type_name:
     STRINGKW { $$ = "string"; }
   | FLOATKW { $$ = "float"; }
   | INTEGERKW { $$ = "int"; }
+  | BOOLKW { $$ = "bool"; }
   | ARRAYKW { $$ = "array"; }
   | STACKKW { $$ = "stack"; }
   | IDENTIFIER { $$ = std::move($1); }
@@ -580,12 +640,30 @@ expression:
   ;
 
 assignment:
-    equality { $$ = std::move($1); }
-  | equality ASSIGNMENT assignment {
+    logical_or { $$ = std::move($1); }
+  | logical_or ASSIGNMENT assignment {
       if (!BUParser::isAssignableTarget($1.get())) {
         throw parser::syntax_error(@2, "Invalid assignment target.");
       }
       $$ = makeExpression<AssignExpr>(buLine(@2), buColumn(@2),
+                                      std::move($1), std::move($3));
+    }
+  ;
+
+logical_or:
+    logical_and { $$ = std::move($1); }
+  | logical_or OR logical_and {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::OR,
+                                      std::move($1), std::move($3));
+    }
+  ;
+
+logical_and:
+    equality { $$ = std::move($1); }
+  | logical_and AND equality {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::AND,
                                       std::move($1), std::move($3));
     }
   ;
@@ -597,6 +675,11 @@ equality:
                                       OperatorType::EQUAL,
                                       std::move($1), std::move($3));
     }
+  | equality NOTEQUAL relational {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::NOTEQUAL,
+                                      std::move($1), std::move($3));
+    }
   ;
 
 relational:
@@ -604,6 +687,21 @@ relational:
   | relational GREATERTHAN additive {
       $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
                                       OperatorType::GREATERTHAN,
+                                      std::move($1), std::move($3));
+    }
+  | relational GREATEREQUAL additive {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::GREATEREQUAL,
+                                      std::move($1), std::move($3));
+    }
+  | relational LESSTHAN additive {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::LESSTHAN,
+                                      std::move($1), std::move($3));
+    }
+  | relational LESSEQUAL additive {
+      $$ = makeExpression<BinaryExpr>(buLine(@2), buColumn(@2),
+                                      OperatorType::LESSEQUAL,
                                       std::move($1), std::move($3));
     }
   ;
@@ -646,6 +744,10 @@ unary:
       $$ = makeExpression<UnaryExpr>(buLine(@1), buColumn(@1),
                                      OperatorType::SUBTRACT, std::move($2));
     }
+  | NOT unary {
+      $$ = makeExpression<UnaryExpr>(buLine(@1), buColumn(@1),
+                                     OperatorType::NOT, std::move($2));
+    }
   ;
 
 postfix:
@@ -686,6 +788,10 @@ primary:
   | STRINGLIT {
       $$ = makeExpression<LiteralExpr>(buLine(@1), buColumn(@1),
                                        LiteralKind::STRING, std::move($1));
+    }
+  | BOOLLIT {
+      $$ = makeExpression<LiteralExpr>(buLine(@1), buColumn(@1),
+                                       LiteralKind::BOOL, std::move($1));
     }
   | IDENTIFIER {
       $$ = makeExpression<IdentifierExpr>(buLine(@1), buColumn(@1),
@@ -753,6 +859,9 @@ parser::symbol_type yylex(::BUParser& buParser) {
   case TokenType::STRINGLIT:
     return parser::make_STRINGLIT(buParser.resolveTokenLexeme(token),
                                   tokenLocation);
+  case TokenType::BOOLLIT:
+    return parser::make_BOOLLIT(buParser.resolveTokenLexeme(token),
+                                tokenLocation);
   case TokenType::IDENTIFIER:
     return parser::make_IDENTIFIER(buParser.resolveTokenLexeme(token),
                                    tokenLocation);
@@ -763,6 +872,8 @@ parser::symbol_type yylex(::BUParser& buParser) {
     return parser::make_FLOATKW(tokenLocation);
   case TokenType::INTEGERKW:
     return parser::make_INTEGERKW(tokenLocation);
+  case TokenType::BOOLKW:
+    return parser::make_BOOLKW(tokenLocation);
   case TokenType::ARRAYKW:
     return parser::make_ARRAYKW(tokenLocation);
   case TokenType::STACKKW:
@@ -794,6 +905,20 @@ parser::symbol_type yylex(::BUParser& buParser) {
     return parser::make_ASSIGNMENT(tokenLocation);
   case TokenType::EQUALITY:
     return parser::make_EQUALITY(tokenLocation);
+  case TokenType::NOTEQUAL:
+    return parser::make_NOTEQUAL(tokenLocation);
+  case TokenType::GREATEREQUAL:
+    return parser::make_GREATEREQUAL(tokenLocation);
+  case TokenType::LESSTHAN:
+    return parser::make_LESSTHAN(tokenLocation);
+  case TokenType::LESSEQUAL:
+    return parser::make_LESSEQUAL(tokenLocation);
+  case TokenType::AND:
+    return parser::make_AND(tokenLocation);
+  case TokenType::OR:
+    return parser::make_OR(tokenLocation);
+  case TokenType::NOT:
+    return parser::make_NOT(tokenLocation);
   case TokenType::MULTIPLICATION:
     return parser::make_MULTIPLICATION(tokenLocation);
   case TokenType::DIVISION:
@@ -867,6 +992,8 @@ void parser::report_syntax_error(const context& ctx) const {
     case symbol_kind::S_INTEGERLIT:
     case symbol_kind::S_FLOATLIT:
     case symbol_kind::S_STRINGLIT:
+    case symbol_kind::S_BOOLLIT:
+    case symbol_kind::S_NOT:
     case symbol_kind::S_IDENTIFIER:
     case symbol_kind::S_NEW:
     case symbol_kind::S_THIS:
@@ -885,6 +1012,7 @@ void parser::report_syntax_error(const context& ctx) const {
     case symbol_kind::S_STRINGKW:
     case symbol_kind::S_FLOATKW:
     case symbol_kind::S_INTEGERKW:
+    case symbol_kind::S_BOOLKW:
     case symbol_kind::S_ARRAYKW:
     case symbol_kind::S_STACKKW:
     case symbol_kind::S_IDENTIFIER:
@@ -899,6 +1027,7 @@ void parser::report_syntax_error(const context& ctx) const {
     case TokenType::STRINGKW:
     case TokenType::FLOATKW:
     case TokenType::INTEGERKW:
+    case TokenType::BOOLKW:
     case TokenType::ARRAYKW:
     case TokenType::STACKKW:
       return true;
@@ -1005,7 +1134,10 @@ void parser::report_syntax_error(const context& ctx) const {
     const bool lookaheadContinuesExpr =
         (lookahead == symbol_kind::S_ADDITION || lookahead == symbol_kind::S_SUBTRACTION ||
          lookahead == symbol_kind::S_MULTIPLICATION || lookahead == symbol_kind::S_DIVISION ||
-         lookahead == symbol_kind::S_EQUALITY || lookahead == symbol_kind::S_GREATERTHAN ||
+         lookahead == symbol_kind::S_EQUALITY || lookahead == symbol_kind::S_NOTEQUAL ||
+         lookahead == symbol_kind::S_GREATERTHAN || lookahead == symbol_kind::S_GREATEREQUAL ||
+         lookahead == symbol_kind::S_LESSTHAN || lookahead == symbol_kind::S_LESSEQUAL ||
+         lookahead == symbol_kind::S_AND || lookahead == symbol_kind::S_OR ||
          lookahead == symbol_kind::S_ASSIGNMENT || lookahead == symbol_kind::S_DOT ||
          lookahead == symbol_kind::S_LEFTBRACKET || lookahead == symbol_kind::S_LEFTPAREN ||
          lookahead == symbol_kind::S_COMMA);
@@ -1196,4 +1328,3 @@ void parser::report_syntax_error(const context& ctx) const {
   }
 }
 } // namespace zara::bison
-

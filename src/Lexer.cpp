@@ -34,7 +34,7 @@ void Lexer::addToken(TokenType type) {
       .column = tokColumn,
   };
 
-  if (LST::storesLexemeInSymbolTable(type)) {
+  if (LST::storesLexemeInSymbolTable(type) || type == TokenType::BOOLLIT) {
     const std::string lexeme =
         isStringLiteral ? stringBuffer_ : std::string(YYText());
     tok.index = result_.symTable.add(lexeme);

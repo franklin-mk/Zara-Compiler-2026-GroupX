@@ -8,11 +8,14 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "BUParser.hpp"
+#include "CodeGen/TACInterpreter.hpp"
 #include "LexemeToSymbolTable.hpp"
 #include "Lexer.hpp"
 #include "Parser/PrettyPrintor.hpp"
+#include "SDT/SDTTranslator.hpp"
 #include "SemanticAnalyzer.hpp"
 #include "TDParser.hpp"
 #include "TokenType.hpp"
@@ -24,24 +27,38 @@ enum class ParserChoice {
   BottomUp,
 };
 
-[[nodiscard]] std::optional<ParserChoice>
-resolveParserChoice(int argumentCount, char *argumentValues[]) {
+struct CliOptions {
   ParserChoice parserChoice = ParserChoice::BottomUp;
+  bool runInterpreter = false;
+  std::vector<std::filesystem::path> inputFiles;
+};
+
+[[nodiscard]] std::optional<CliOptions>
+parseCliOptions(int argumentCount, char *argumentValues[]) {
+  CliOptions options;
   for (int argumentIndex = 1; argumentIndex < argumentCount; ++argumentIndex) {
     const std::string_view argument(argumentValues[argumentIndex]);
     if (argument == "--parser=td") {
-      parserChoice = ParserChoice::TopDown;
+      options.parserChoice = ParserChoice::TopDown;
     } else if (argument == "--parser=bu") {
-      parserChoice = ParserChoice::BottomUp;
-    } else {
+      options.parserChoice = ParserChoice::BottomUp;
+    } else if (argument == "--run") {
+      options.runInterpreter = true;
+    } else if (argument == "--help" || argument == "-h") {
+      std::println("Usage: zara_compiler [--parser=td|--parser=bu] [--run] "
+                   "[file1.zara ...]");
+      return std::nullopt;
+    } else if (argument.starts_with('-')) {
       std::println(stderr,
-                   "Unknown argument: {}. Usage: zara_compiler "
-                   "[--parser=td|--parser=bu]",
+                   "Unknown option: {}. Usage: zara_compiler "
+                   "[--parser=td|--parser=bu] [--run] [file1.zara ...]",
                    argument);
       return std::nullopt;
+    } else {
+      options.inputFiles.emplace_back(argument);
     }
   }
-  return parserChoice;
+  return options;
 }
 
 template <typename Enum>
@@ -53,9 +70,6 @@ constexpr std::array<std::pair<Enum, std::string_view>, enumeratorCount<Enum>>
 buildEnumNames(std::index_sequence<Indices...>) {
   constexpr auto enumerators =
       std::define_static_array(std::meta::enumerators_of(^^Enum));
-  return std::array{
-      std::make_pair([:enumerators[Indices]:], std::meta::identifier_of(
-                                                   enumerators[Indices]))...};
   return std::array{
       std::make_pair([:enumerators[Indices]:], std::meta::identifier_of(
                                                    enumerators[Indices]))...};
@@ -93,36 +107,49 @@ constexpr auto tokenTypeNames = buildEnumNames<TokenType>(
 } // namespace
 
 int main(int argumentCount, char *argumentValues[]) {
-  const std::optional<ParserChoice> parserChoice =
-      resolveParserChoice(argumentCount, argumentValues);
-  if (!parserChoice.has_value()) {
+  const std::optional<CliOptions> options =
+      parseCliOptions(argumentCount, argumentValues);
+  if (!options.has_value()) {
     return 2;
   }
 
-  const std::filesystem::path demosDirectory = findDemosDirectory();
-  if (demosDirectory.empty()) {
-    std::println(stderr, "Could not locate demos directory.");
-    return 1;
+  std::vector<std::filesystem::path> filesToProcess = options->inputFiles;
+  if (filesToProcess.empty()) {
+    const std::filesystem::path demosDirectory = findDemosDirectory();
+    if (demosDirectory.empty()) {
+      std::println(stderr, "Could not locate demos directory.");
+      return 1;
+    }
+    for (const auto &entry :
+         std::filesystem::directory_iterator{demosDirectory}) {
+      if (std::filesystem::is_regular_file(entry)) {
+        filesToProcess.push_back(entry.path());
+      } else {
+        std::println("Skipping {}:", entry.path().string());
+      }
+    }
   }
 
   constexpr bool shouldPrintLexerTokens = false;
-  bool anySemanticErrors = false;
+  bool anyErrors = false;
 
-  for (const auto &demoDirectoryEntry :
-       std::filesystem::directory_iterator{demosDirectory}) {
-    if (!std::filesystem::is_regular_file(demoDirectoryEntry)) {
-      std::println("Skipping {}:", demoDirectoryEntry.path().string());
+  for (const auto &filePath : filesToProcess) {
+    if (!std::filesystem::exists(filePath) ||
+        !std::filesystem::is_regular_file(filePath)) {
+      std::println(stderr, "File not found: {}", filePath.string());
+      anyErrors = true;
       continue;
     }
 
-    const std::string sourceCode = readFileContents(demoDirectoryEntry.path());
-    std::println("File path: {}", demoDirectoryEntry.path().string());
+    const std::string sourceCode = readFileContents(filePath);
+    std::println("File path: {}", filePath.string());
 
     Lexer lexer(sourceCode);
     const auto lexResult = lexer.lex();
     if (!lexResult.has_value()) {
       std::println("Lexical analysis failed for: {}\n",
-                   demoDirectoryEntry.path().filename().string());
+                   filePath.filename().string());
+      anyErrors = true;
       continue;
     }
 
@@ -140,33 +167,51 @@ int main(int argumentCount, char *argumentValues[]) {
     }
 
     ProgramPtr parsedProgram;
-    if (parserChoice.value() == ParserChoice::TopDown) {
+    if (options->parserChoice == ParserChoice::TopDown) {
       TDParser parser(tokens, symbolTable);
       parsedProgram = parser.parse();
-    } else if (parserChoice.value() == ParserChoice::BottomUp) {
+    } else {
       BUParser parser(tokens, symbolTable);
       parsedProgram = parser.parse();
     }
+
     if (!parsedProgram) {
       std::println("Syntax analysis failed for: {}\n",
-                   demoDirectoryEntry.path().filename().string());
-    } else {
-      PrettyPrintor prettyPrintor;
-      prettyPrintor.print(parsedProgram);
-      std::println("");
+                   filePath.filename().string());
+      anyErrors = true;
+      continue;
+    }
 
-      zara::semantic::SemanticAnalyzer analyzer;
-      analyzer.analyze(*parsedProgram);
-      if (analyzer.hasErrors()) {
-        anySemanticErrors = true;
-        std::println("Semantic analysis failed for: {} ({} error(s))\n",
-                     demoDirectoryEntry.path().filename().string(),
-                     analyzer.errors().size());
-      } else {
-        std::println("Semantic analysis passed for: {}\n",
-                     demoDirectoryEntry.path().filename().string());
+    PrettyPrintor prettyPrintor;
+    prettyPrintor.print(parsedProgram);
+    std::println("");
+
+    zara::semantic::SemanticAnalyzer analyzer;
+    analyzer.analyze(*parsedProgram);
+    if (analyzer.hasErrors()) {
+      anyErrors = true;
+      std::println("Semantic analysis failed for: {} ({} error(s))\n",
+                   filePath.filename().string(), analyzer.errors().size());
+      continue;
+    }
+
+    std::println("Semantic analysis passed for: {}",
+                 filePath.filename().string());
+    zara::sdt::SDTTranslator translator;
+    const auto sdtResult = translator.translate(*parsedProgram);
+    std::println("--- Week 7 TAC Intermediate Instructions ---");
+    std::print("{}", translator.dump(sdtResult));
+
+    if (options->runInterpreter) {
+      zara::codegen::TACInterpreter vm;
+      const auto ret = vm.execute(sdtResult.code);
+      if (ret.has_value()) {
+        std::visit([](const auto &v) { std::println("Return value: {}", v); },
+                   *ret);
       }
-    };
+    }
+    std::println("");
   }
-  return anySemanticErrors ? 1 : 0;
+
+  return anyErrors ? 1 : 0;
 }

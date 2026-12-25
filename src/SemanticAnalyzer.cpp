@@ -353,6 +353,8 @@ Type ExpressionAnalyzer::operator()(const zara::ast::LiteralExpr &node) const {
     return Type::Float();
   case zara::ast::LiteralKind::STRING:
     return Type::String();
+  case zara::ast::LiteralKind::BOOL:
+    return Type::Bool();
   }
   return Type::Unknown();
 }
@@ -381,7 +383,17 @@ Type ExpressionAnalyzer::operator()(const zara::ast::UnaryExpr &node) const {
   Type operand =
       node.operand ? analyzeExpr(context_, *node.operand) : Type::Unknown();
   if (operand.isUnknown())
-    return Type::Unknown();
+    return node.operatorType == zara::ast::OperatorType::NOT ? Type::Bool()
+                                                             : Type::Unknown();
+  if (node.operatorType == zara::ast::OperatorType::NOT) {
+    if (operand.kind != TypeKind::Bool && !operand.isNumeric()) {
+      context_.report(
+          expr_.line, expr_.column,
+          std::format("Unary '!' requires boolean or numeric operand, got '{}'.",
+                      typeToString(operand)));
+    }
+    return Type::Bool();
+  }
   if (!operand.isNumeric()) {
     context_.report(
         expr_.line, expr_.column,
@@ -397,14 +409,21 @@ Type ExpressionAnalyzer::operator()(const zara::ast::BinaryExpr &node) const {
   Type left = node.left ? analyzeExpr(context_, *node.left) : Type::Unknown();
   Type right =
       node.right ? analyzeExpr(context_, *node.right) : Type::Unknown();
-  if (left.isUnknown() || right.isUnknown()) {
-    if (node.operatorType == zara::ast::OperatorType::GREATERTHAN ||
-        node.operatorType == zara::ast::OperatorType::EQUAL) {
-      return Type::Bool();
-    }
-    return Type::Unknown();
-  }
   using Op = zara::ast::OperatorType;
+  const bool isBoolResult =
+      node.operatorType == Op::GREATERTHAN ||
+      node.operatorType == Op::GREATEREQUAL ||
+      node.operatorType == Op::LESSTHAN ||
+      node.operatorType == Op::LESSEQUAL ||
+      node.operatorType == Op::EQUAL ||
+      node.operatorType == Op::NOTEQUAL ||
+      node.operatorType == Op::AND ||
+      node.operatorType == Op::OR;
+
+  if (left.isUnknown() || right.isUnknown()) {
+    return isBoolResult ? Type::Bool() : Type::Unknown();
+  }
+
   if (node.operatorType == Op::ADD || node.operatorType == Op::SUBTRACT ||
       node.operatorType == Op::MULTIPLY || node.operatorType == Op::DIVIDE) {
     if (!left.isNumeric() || !right.isNumeric()) {
@@ -420,23 +439,42 @@ Type ExpressionAnalyzer::operator()(const zara::ast::BinaryExpr &node) const {
       return Type::Float();
     return Type::Int();
   }
-  if (node.operatorType == Op::GREATERTHAN) {
+  if (node.operatorType == Op::GREATERTHAN ||
+      node.operatorType == Op::GREATEREQUAL ||
+      node.operatorType == Op::LESSTHAN ||
+      node.operatorType == Op::LESSEQUAL) {
     if (!left.isNumeric() || !right.isNumeric()) {
       context_.report(
           expr_.line, expr_.column,
           std::format(
-              "Operator '>' requires numeric operands, got '{}' and '{}'.",
+              "Operator '{}' requires numeric operands, got '{}' and '{}'.",
+              zara::ast::operatorToString(node.operatorType),
               typeToString(left), typeToString(right)));
     }
     return Type::Bool();
   }
-  if (node.operatorType == Op::EQUAL) {
+  if (node.operatorType == Op::EQUAL || node.operatorType == Op::NOTEQUAL) {
     bool ok = (left.isNumeric() && right.isNumeric()) ||
               context_.sameType(left, right);
     if (!ok) {
-      context_.report(expr_.line, expr_.column,
-                      std::format("Operator '==' cannot compare '{}' and '{}'.",
-                                  typeToString(left), typeToString(right)));
+      context_.report(
+          expr_.line, expr_.column,
+          std::format("Operator '{}' cannot compare '{}' and '{}'.",
+                      zara::ast::operatorToString(node.operatorType),
+                      typeToString(left), typeToString(right)));
+    }
+    return Type::Bool();
+  }
+  if (node.operatorType == Op::AND || node.operatorType == Op::OR) {
+    const bool leftOk = left.kind == TypeKind::Bool || left.isNumeric();
+    const bool rightOk = right.kind == TypeKind::Bool || right.isNumeric();
+    if (!leftOk || !rightOk) {
+      context_.report(
+          expr_.line, expr_.column,
+          std::format(
+              "Operator '{}' requires boolean or numeric operands, got '{}' and '{}'.",
+              zara::ast::operatorToString(node.operatorType),
+              typeToString(left), typeToString(right)));
     }
     return Type::Bool();
   }

@@ -131,17 +131,30 @@ TEST(StatementAnalyzerTests, DuplicateParametersReported) {
             "Duplicate parameter 'a' in function 'add'.");
 }
 
-TEST(StatementAnalyzerTests, ClassMethodCanUseThis) {
+TEST(StatementAnalyzerTests, ClassMethodCanUseThisAndFields) {
   auto analyzer = analyzeSource(R"(
     class Point {
       int x;
-      function int getX() { return this.x; }
+      function int getX() {
+        int y = x;
+        return this.x;
+      }
     }
   )");
-  // Member access type is unknown currently, but no "this outside class" error.
-  for (const auto &e : analyzer.errors()) {
-    EXPECT_NE(e.message, "'this' used outside of a class method.");
-  }
+  EXPECT_FALSE(analyzer.hasErrors());
+}
+
+TEST(StatementAnalyzerTests, ClassMethodFieldOutsideClassIsError) {
+  auto analyzer = analyzeSource(R"(
+    class Point {
+      int fieldOnly;
+    }
+    function int main() {
+      return fieldOnly;
+    }
+  )");
+  ASSERT_FALSE(analyzer.errors().empty());
+  EXPECT_EQ(analyzer.errors()[0].message, "Undeclared identifier 'fieldOnly'.");
 }
 
 TEST(StatementAnalyzerTests, RedeclarationOfFunctionInSameScope) {
@@ -189,4 +202,85 @@ TEST(StatementAnalyzerTests, NestedBlockScopesAreIsolated) {
   )");
   ASSERT_FALSE(analyzer.errors().empty());
   EXPECT_EQ(analyzer.errors()[0].message, "Undeclared identifier 'x'.");
+}
+
+TEST(StatementAnalyzerTests, GlobalAndOuterScopeVariablesAreAccessible) {
+  auto analyzer = analyzeSource(R"(
+    int g = 10;
+    function int main() {
+      int outer = g + 1;
+      {
+        int inner = outer + g;
+      }
+      return outer;
+    }
+  )");
+  EXPECT_FALSE(analyzer.hasErrors());
+}
+
+TEST(StatementAnalyzerTests, InnerBlockCanShadowOuterVariable) {
+  auto analyzer = analyzeSource(R"(
+    int x = 1;
+    function int main() {
+      int x = 2;
+      {
+        string x = "shadow";
+        if (x == "shadow") { return 1; }
+      }
+      return x;
+    }
+  )");
+  EXPECT_FALSE(analyzer.hasErrors());
+}
+
+TEST(StatementAnalyzerTests, RedeclaringParameterInFunctionBodyIsError) {
+  auto analyzer = analyzeSource(R"(
+    function int foo(int a) {
+      int a = 5;
+      return a;
+    }
+  )");
+  ASSERT_FALSE(analyzer.errors().empty());
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Redeclaration of 'a' in the same scope.");
+}
+
+TEST(StatementAnalyzerTests, FunctionLocalScopesAreIsolated) {
+  auto analyzer = analyzeSource(R"(
+    function int first() {
+      int secret = 42;
+      return secret;
+    }
+    function int second() {
+      return secret;
+    }
+  )");
+  ASSERT_FALSE(analyzer.errors().empty());
+  EXPECT_EQ(analyzer.errors()[0].message, "Undeclared identifier 'secret'.");
+}
+
+TEST(StatementAnalyzerTests, ForLoopVariableIsScopedToLoop) {
+  auto analyzer = analyzeSource(R"(
+    function int main() {
+      for (int i = 0; i < 3; i = i + 1) {
+        int inside = i;
+      }
+      return i;
+    }
+  )");
+  ASSERT_FALSE(analyzer.errors().empty());
+  EXPECT_EQ(analyzer.errors()[0].message, "Undeclared identifier 'i'.");
+}
+
+TEST(StatementAnalyzerTests, ConditionalBlockScopeIsIsolated) {
+  auto analyzer = analyzeSource(R"(
+    function int main() {
+      if (true) {
+        int temp = 1;
+      }
+      return temp;
+    }
+  )");
+  ASSERT_FALSE(analyzer.errors().empty());
+  EXPECT_EQ(analyzer.errors()[0].message, "Undeclared identifier 'temp'.");
 }

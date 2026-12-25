@@ -1,0 +1,16 @@
+// Demonstrates boolean/logical ops, unary ops, relational operators, and while loops
+
+bool flag = true;
+bool other = false;
+int neg = -5;
+int count = 0;
+int acc = 0;
+
+while (count < 5 && !other) {
+  if (count >= 2 && count != 4 || flag && count <= 0) {
+    acc = acc + count;
+  }
+  count = count + 1;
+}
+
+int result = acc + neg;
