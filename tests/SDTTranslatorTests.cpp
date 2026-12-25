@@ -163,11 +163,17 @@ TEST(SDTTranslatorTests, TranslatesWhileLoop) {
     }
   )");
 
-  EXPECT_NE(ir.find("x = 5\n"), std::string::npos);
-  EXPECT_NE(ir.find("x > 0"), std::string::npos);
-  EXPECT_NE(ir.find("ifFalse"), std::string::npos);
-  EXPECT_NE(ir.find("goto "), std::string::npos);
-  EXPECT_NE(ir.find("x - 1"), std::string::npos);
+  const std::string expected =
+      "x = 5\n"
+      "L_while_0:\n"
+      "t0 = x > 0\n"
+      "ifFalse t0 goto L_while_end_1\n"
+      "t1 = x - 1\n"
+      "x = t1\n"
+      "goto L_while_0\n"
+      "L_while_end_1:\n";
+
+  EXPECT_EQ(ir, expected);
 }
 
 TEST(SDTTranslatorTests, TranslatesNestedControlFlow) {
@@ -180,10 +186,23 @@ TEST(SDTTranslatorTests, TranslatesNestedControlFlow) {
     }
   )");
 
-  EXPECT_NE(ir.find("L_for_cond_"), std::string::npos);
-  EXPECT_NE(ir.find("L_for_end_"), std::string::npos);
-  EXPECT_NE(ir.find("ifFalse"), std::string::npos);
-  EXPECT_NE(ir.find("sum + i"), std::string::npos);
+  const std::string expected =
+      "sum = 0\n"
+      "i = 0\n"
+      "L_for_cond_2:\n"
+      "t0 = i < 5\n"
+      "ifFalse t0 goto L_for_end_3\n"
+      "t1 = i > 2\n"
+      "ifFalse t1 goto L_end_1\n"
+      "t2 = sum + i\n"
+      "sum = t2\n"
+      "L_end_1:\n"
+      "t3 = i + 1\n"
+      "i = t3\n"
+      "goto L_for_cond_2\n"
+      "L_for_end_3:\n";
+
+  EXPECT_EQ(ir, expected);
 }
 
 TEST(SDTTranslatorTests, TranslatesClassMethodDeclarationAndCall) {
@@ -198,11 +217,20 @@ TEST(SDTTranslatorTests, TranslatesClassMethodDeclarationAndCall) {
     int res = c.add(5);
   )");
 
-  EXPECT_NE(ir.find("begin_func"), std::string::npos);
-  EXPECT_NE(ir.find("add"), std::string::npos);
-  EXPECT_NE(ir.find("param 5"), std::string::npos);
-  EXPECT_NE(ir.find("call"), std::string::npos);
-  EXPECT_NE(ir.find("end_func"), std::string::npos);
+  const std::string expected =
+      "begin_func Counter.add(int x)\n"
+      "t0 = this.value\n"
+      "t1 = t0 + x\n"
+      "return t1\n"
+      "end_func Counter.add\n"
+      "t2 = new Counter(0)\n"
+      "c = t2\n"
+      "t3 = c.add\n"
+      "param 5\n"
+      "t4 = call t3, 1\n"
+      "res = t4\n";
+
+  EXPECT_EQ(ir, expected);
 }
 
 TEST(SDTTranslatorTests, TranslatesArrayDeclarationAndAccess) {
@@ -212,8 +240,14 @@ TEST(SDTTranslatorTests, TranslatesArrayDeclarationAndAccess) {
     int y = arr[0];
   )");
 
-  EXPECT_NE(ir.find("arr"), std::string::npos);
-  EXPECT_NE(ir.find("10"), std::string::npos);
+  const std::string expected =
+      "t0 = {10, 20, 30}\n"
+      "arr = t0\n"
+      "arr[0] = 42\n"
+      "t1 = arr[0]\n"
+      "y = t1\n";
+
+  EXPECT_EQ(ir, expected);
 }
 
 // --- 1. Expanded IR Generation Tests (Classes, Arrays, Stacks) ---
@@ -548,13 +582,18 @@ TEST(SDTTranslatorTests, GeneratesUniqueSequentialTemporaryVariables) {
     int d = (a + b) * (c - a) + (b * c);
   )");
 
-  // Verify every temporary is created with sequential naming and reused cleanly
-  EXPECT_NE(ir.find("t0 = a + b"), std::string::npos);
-  EXPECT_NE(ir.find("t1 = c - a"), std::string::npos);
-  EXPECT_NE(ir.find("t2 = t0 * t1"), std::string::npos);
-  EXPECT_NE(ir.find("t3 = b * c"), std::string::npos);
-  EXPECT_NE(ir.find("t4 = t2 + t3"), std::string::npos);
-  EXPECT_NE(ir.find("d = t4"), std::string::npos);
+  const std::string expected =
+      "a = 2\n"
+      "b = 3\n"
+      "c = 4\n"
+      "t0 = a + b\n"
+      "t1 = c - a\n"
+      "t2 = t0 * t1\n"
+      "t3 = b * c\n"
+      "t4 = t2 + t3\n"
+      "d = t4\n";
+
+  EXPECT_EQ(ir, expected);
 }
 
 // --- 4. TAC Interpreter as a Sanity-Testing Tool ---
@@ -571,9 +610,23 @@ TEST(SDTTranslatorTests, SanityChecksControlFlowAndLoopsWithTACInterpreter) {
   zara::sdt::SDTTranslator translator;
   const std::string ir = translator.dump(result);
 
-  // Direct IR assertion
-  EXPECT_NE(ir.find("L_for_cond_"), std::string::npos);
-  EXPECT_NE(ir.find("ifFalse"), std::string::npos);
+  const std::string expected =
+      "sum = 0\n"
+      "i = 1\n"
+      "L_for_cond_2:\n"
+      "t0 = i <= 5\n"
+      "ifFalse t0 goto L_for_end_3\n"
+      "t1 = i > 2\n"
+      "ifFalse t1 goto L_end_1\n"
+      "t2 = sum + i\n"
+      "sum = t2\n"
+      "L_end_1:\n"
+      "t3 = i + 1\n"
+      "i = t3\n"
+      "goto L_for_cond_2\n"
+      "L_for_end_3:\n";
+
+  EXPECT_EQ(ir, expected);
 
   // Runtime sanity check via TACInterpreter (3 + 4 + 5 = 12)
   zara::codegen::TACInterpreter vm;
@@ -592,9 +645,21 @@ TEST(SDTTranslatorTests, SanityChecksFunctionCallAndArithmeticWithTACInterpreter
   zara::sdt::SDTTranslator translator;
   const std::string ir = translator.dump(result);
 
-  // Direct IR assertion
-  EXPECT_NE(ir.find("begin_func compute(int a, int b)"), std::string::npos);
-  EXPECT_NE(ir.find("call compute, 2"), std::string::npos);
+  const std::string expected =
+      "begin_func compute(int a, int b)\n"
+      "t0 = a * b\n"
+      "t1 = t0 - 2\n"
+      "return t1\n"
+      "end_func compute\n"
+      "param 3\n"
+      "param 4\n"
+      "t2 = call compute, 2\n"
+      "ans = t2\n"
+      "t3 = ans + 5\n"
+      "t4 = t3 * 2\n"
+      "scaled = t4\n";
+
+  EXPECT_EQ(ir, expected);
 
   // Runtime sanity check via TACInterpreter
   zara::codegen::TACInterpreter vm;
