@@ -1,14 +1,17 @@
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 #include "BUParser.hpp"
+#include "CodeGen/TACInterpreter.hpp"
 #include "Lexer.hpp"
 #include "SDT/SDTTranslator.hpp"
 #include "SemanticAnalyzer.hpp"
 
 namespace {
 
-std::string translateSource(const std::string &source) {
+zara::sdt::SynthesizedAttr translateToAttr(const std::string &source) {
   Lexer lexer(source);
   const auto lexResult = lexer.lex();
   EXPECT_TRUE(lexResult.has_value());
@@ -22,8 +25,12 @@ std::string translateSource(const std::string &source) {
   EXPECT_FALSE(analyzer.hasErrors());
 
   zara::sdt::SDTTranslator translator;
-  const auto result = translator.translate(*program);
-  return translator.dump(result);
+  return translator.translate(*program);
+}
+
+std::string translateSource(const std::string &source) {
+  zara::sdt::SDTTranslator translator;
+  return translator.dump(translateToAttr(source));
 }
 
 } // namespace
@@ -148,7 +155,6 @@ TEST(SDTTranslatorTests, TranslatesFunctionDeclarationReturnAndCall) {
   EXPECT_EQ(ir, expected);
 }
 
-
 TEST(SDTTranslatorTests, TranslatesWhileLoop) {
   const std::string ir = translateSource(R"(
     int x = 5;
@@ -208,4 +214,391 @@ TEST(SDTTranslatorTests, TranslatesArrayDeclarationAndAccess) {
 
   EXPECT_NE(ir.find("arr"), std::string::npos);
   EXPECT_NE(ir.find("10"), std::string::npos);
+}
+
+// --- 1. Expanded IR Generation Tests (Classes, Arrays, Stacks) ---
+
+TEST(SDTTranslatorTests,
+     TranslatesClassDeclarationObjectCreationMemberAccessAndMethodCallExact) {
+  const std::string ir = translateSource(R"(
+    class Counter {
+      int value;
+      function void set(int v) {
+        this.value = v;
+      }
+      function int add(int x) {
+        return this.value + x;
+      }
+    }
+    Counter c = new Counter();
+    c.set(10);
+    int current = c.value;
+    int res = c.add(5);
+  )");
+
+  const std::string expected =
+      "begin_func Counter.set(int v)\n"
+      "this.value = v\n"
+      "end_func Counter.set\n"
+      "begin_func Counter.add(int x)\n"
+      "t0 = this.value\n"
+      "t1 = t0 + x\n"
+      "return t1\n"
+      "end_func Counter.add\n"
+      "t2 = new Counter(0)\n"
+      "c = t2\n"
+      "t3 = c.set\n"
+      "param 10\n"
+      "t4 = call t3, 1\n"
+      "t5 = c.value\n"
+      "current = t5\n"
+      "t6 = c.add\n"
+      "param 5\n"
+      "t7 = call t6, 1\n"
+      "res = t7\n";
+
+  EXPECT_EQ(ir, expected);
+}
+
+TEST(SDTTranslatorTests, TranslatesClassInheritanceAndThisMemberUpdatesExact) {
+  const std::string ir = translateSource(R"(
+    class Shape {
+      float area;
+      function float getArea() {
+        return this.area;
+      }
+    }
+    class Rectangle extends Shape {
+      float width;
+      float height;
+      function void init(float w, float h) {
+        this.width = w;
+        this.height = h;
+        this.area = w * h;
+      }
+    }
+    Rectangle rect = new Rectangle();
+    rect.init(4.0, 2.5);
+    float a = rect.getArea();
+  )");
+
+  const std::string expected =
+      "begin_func Shape.getArea()\n"
+      "t0 = this.area\n"
+      "return t0\n"
+      "end_func Shape.getArea\n"
+      "begin_func Rectangle.init(float w, float h)\n"
+      "this.width = w\n"
+      "this.height = h\n"
+      "t1 = w * h\n"
+      "this.area = t1\n"
+      "end_func Rectangle.init\n"
+      "t2 = new Rectangle(0)\n"
+      "rect = t2\n"
+      "t3 = rect.init\n"
+      "param 4.0\n"
+      "param 2.5\n"
+      "t4 = call t3, 2\n"
+      "t5 = rect.getArea\n"
+      "t6 = call t5, 0\n"
+      "a = t6\n";
+
+  EXPECT_EQ(ir, expected);
+}
+
+TEST(SDTTranslatorTests, TranslatesCustomClassesInteractingWithArraysExact) {
+  const std::string ir = translateSource(R"(
+    class Point {
+      int x;
+      function void setX(int nx) {
+        this.x = nx;
+      }
+      function int getX() {
+        return this.x;
+      }
+    }
+    array points = new Point[2];
+    Point p0 = new Point();
+    p0.setX(12);
+    points[0] = p0;
+    Point loaded = points[0];
+    int val = loaded.getX();
+  )");
+
+  const std::string expected =
+      "begin_func Point.setX(int nx)\n"
+      "this.x = nx\n"
+      "end_func Point.setX\n"
+      "begin_func Point.getX()\n"
+      "t0 = this.x\n"
+      "return t0\n"
+      "end_func Point.getX\n"
+      "t1 = new Point[2]\n"
+      "points = t1\n"
+      "t2 = new Point(0)\n"
+      "p0 = t2\n"
+      "t3 = p0.setX\n"
+      "param 12\n"
+      "t4 = call t3, 1\n"
+      "points[0] = p0\n"
+      "t5 = points[0]\n"
+      "loaded = t5\n"
+      "t6 = loaded.getX\n"
+      "t7 = call t6, 0\n"
+      "val = t7\n";
+
+  EXPECT_EQ(ir, expected);
+}
+
+TEST(SDTTranslatorTests, TranslatesStackInitializationAndOperationsExact) {
+  const std::string ir = translateSource(R"(
+    stack s1 = {1, 2, 3};
+    stack s2 = new stack();
+    s2.push(42);
+    int topVal = s2.pop();
+  )");
+
+  const std::string expected =
+      "t0 = {1, 2, 3}\n"
+      "s1 = t0\n"
+      "t1 = new stack(0)\n"
+      "s2 = t1\n"
+      "t2 = s2.push\n"
+      "param 42\n"
+      "t3 = call t2, 1\n"
+      "t4 = s2.pop\n"
+      "t5 = call t4, 0\n"
+      "topVal = t5\n";
+
+  EXPECT_EQ(ir, expected);
+}
+
+// --- 2. IR Validation and Error Handling ---
+
+TEST(SDTTranslatorTests, RejectsUnsupportedBinaryAndUnaryOpcodesWithClearErrors) {
+  zara::codegen::TACInterpreter vm;
+
+  // Unsupported binary operator
+  try {
+    (void)vm.execute({
+        {"ASSIGN", "1", "", "a"},
+        {"ASSIGN", "2", "", "b"},
+        {"INVALID_OP", "a", "b", "t0"},
+    });
+    FAIL() << "Expected std::runtime_error for unsupported binary op";
+  } catch (const std::runtime_error &e) {
+    EXPECT_NE(std::string(e.what()).find("unsupported binary op 'INVALID_OP'"),
+              std::string::npos);
+  }
+
+  // Unsupported unary operator
+  try {
+    (void)vm.execute({
+        {"ASSIGN", "5", "", "a"},
+        {"UNARY", "~", "a", "t0"},
+    });
+    FAIL() << "Expected std::runtime_error for unsupported unary op";
+  } catch (const std::runtime_error &e) {
+    EXPECT_NE(std::string(e.what()).find("unsupported unary op '~'"),
+              std::string::npos);
+  }
+}
+
+TEST(SDTTranslatorTests, RejectsDivisionByZeroAndUnknownFunctionCalls) {
+  zara::codegen::TACInterpreter vm;
+
+  // Division by zero
+  try {
+    (void)vm.execute({
+        {"ASSIGN", "10", "", "a"},
+        {"ASSIGN", "0", "", "b"},
+        {"/", "a", "b", "t0"},
+    });
+    FAIL() << "Expected std::runtime_error for division by zero";
+  } catch (const std::runtime_error &e) {
+    EXPECT_NE(std::string(e.what()).find("division by zero"),
+              std::string::npos);
+  }
+
+  // Call to undefined function
+  try {
+    (void)vm.execute({
+        {"PARAM", "1", "", ""},
+        {"CALL", "missingFn", "1", "t0"},
+    });
+    FAIL() << "Expected std::runtime_error for unknown function";
+  } catch (const std::runtime_error &e) {
+    EXPECT_NE(std::string(e.what()).find("unknown function 'missingFn'"),
+              std::string::npos);
+  }
+}
+
+TEST(SDTTranslatorTests, RejectsMissingLabelAndNonNumericArithmetic) {
+  zara::codegen::TACInterpreter vm;
+
+  // GOTO referencing non-existent label
+  EXPECT_THROW((void)vm.execute({
+                   {"GOTO", "", "", "L_does_not_exist"},
+               }),
+               std::out_of_range);
+
+  // Non-numeric operand in comparison
+  try {
+    (void)vm.execute({
+        {"ASSIGN", "\"hello\"", "", "s"},
+        {"ASSIGN", "5", "", "n"},
+        {"<", "s", "n", "t0"},
+    });
+    FAIL() << "Expected std::runtime_error for non-numeric operand";
+  } catch (const std::runtime_error &e) {
+    EXPECT_NE(std::string(e.what()).find("value is not numeric"),
+              std::string::npos);
+  }
+}
+
+TEST(SDTTranslatorTests, ValidatesStructuredIRFieldsLabelsAndTemporaries) {
+  const auto result = translateToAttr(R"(
+    int x = 2;
+    if (x < 5) {
+      x = x + 3;
+    } else {
+      x = x - 1;
+    }
+  )");
+  const auto &code = result.code;
+
+  // Collect all defined labels
+  std::unordered_map<std::string, std::size_t> labelPositions;
+  for (std::size_t i = 0; i < code.size(); ++i) {
+    if (code[i].op == "LABEL") {
+      labelPositions[code[i].result] = i;
+    }
+  }
+
+  // Every GOTO / IF_FALSE / IF_TRUE must target a defined label
+  for (const auto &ins : code) {
+    if (ins.op == "GOTO" || ins.op == "IF_FALSE" || ins.op == "IF_TRUE") {
+      EXPECT_TRUE(labelPositions.contains(ins.result))
+          << "Jump target label not defined: " << ins.result;
+    }
+  }
+
+  // Verify exact instruction sequence structure (op, arg1, arg2, result)
+  ASSERT_EQ(code.size(), 10u);
+  EXPECT_EQ(code[0].op, "ASSIGN");
+  EXPECT_EQ(code[0].result, "x");
+  EXPECT_EQ(code[1].op, "<");
+  EXPECT_EQ(code[1].result, "t0");
+  EXPECT_EQ(code[2].op, "IF_FALSE");
+  EXPECT_EQ(code[2].arg1, "t0");
+  EXPECT_EQ(code[2].result, "L_else_0");
+  EXPECT_EQ(code[5].op, "GOTO");
+  EXPECT_EQ(code[5].result, "L_end_1");
+  EXPECT_EQ(code[6].op, "LABEL");
+  EXPECT_EQ(code[6].result, "L_else_0");
+  EXPECT_EQ(code[9].op, "LABEL");
+  EXPECT_EQ(code[9].result, "L_end_1");
+}
+
+// --- 3. Scoping and Temporary Variables ---
+
+TEST(SDTTranslatorTests, HandlesNestedScopesAndShadowedVariables) {
+  const auto result = translateToAttr(R"(
+    int x = 10;
+    function int shadowTest() {
+      int x = 25;
+      return x + 5;
+    }
+    int res = shadowTest();
+  )");
+
+  zara::codegen::TACInterpreter vm;
+  (void)vm.execute(result.code);
+
+  // Outer 'x' must remain untouched while 'res' gets the shadowed result
+  EXPECT_EQ(vm.getInt("x"), 10);
+  EXPECT_EQ(vm.getInt("res"), 30);
+}
+
+TEST(SDTTranslatorTests, IsolatesVariablesAndTemporariesAcrossFunctionScopes) {
+  const auto result = translateToAttr(R"(
+    int total = 100;
+    function int compute(int total) {
+      int bonus = total * 2;
+      return bonus + 1;
+    }
+    int out = compute(5);
+  )");
+
+  zara::codegen::TACInterpreter vm;
+  (void)vm.execute(result.code);
+
+  // Global 'total' must be isolated from parameter 'total' inside compute()
+  EXPECT_EQ(vm.getInt("total"), 100);
+  EXPECT_EQ(vm.getInt("out"), 11);
+  // Local variable 'bonus' must not leak into global scope
+  EXPECT_FALSE(vm.hasVar("bonus"));
+}
+
+TEST(SDTTranslatorTests, GeneratesUniqueSequentialTemporaryVariables) {
+  const std::string ir = translateSource(R"(
+    int a = 2;
+    int b = 3;
+    int c = 4;
+    int d = (a + b) * (c - a) + (b * c);
+  )");
+
+  // Verify every temporary is created with sequential naming and reused cleanly
+  EXPECT_NE(ir.find("t0 = a + b"), std::string::npos);
+  EXPECT_NE(ir.find("t1 = c - a"), std::string::npos);
+  EXPECT_NE(ir.find("t2 = t0 * t1"), std::string::npos);
+  EXPECT_NE(ir.find("t3 = b * c"), std::string::npos);
+  EXPECT_NE(ir.find("t4 = t2 + t3"), std::string::npos);
+  EXPECT_NE(ir.find("d = t4"), std::string::npos);
+}
+
+// --- 4. TAC Interpreter as a Sanity-Testing Tool ---
+
+TEST(SDTTranslatorTests, SanityChecksControlFlowAndLoopsWithTACInterpreter) {
+  const auto result = translateToAttr(R"(
+    int sum = 0;
+    for (int i = 1; i <= 5; i = i + 1) {
+      if (i > 2) {
+        sum = sum + i;
+      }
+    }
+  )");
+  zara::sdt::SDTTranslator translator;
+  const std::string ir = translator.dump(result);
+
+  // Direct IR assertion
+  EXPECT_NE(ir.find("L_for_cond_"), std::string::npos);
+  EXPECT_NE(ir.find("ifFalse"), std::string::npos);
+
+  // Runtime sanity check via TACInterpreter (3 + 4 + 5 = 12)
+  zara::codegen::TACInterpreter vm;
+  (void)vm.execute(result.code);
+  EXPECT_EQ(vm.getInt("sum"), 12);
+}
+
+TEST(SDTTranslatorTests, SanityChecksFunctionCallAndArithmeticWithTACInterpreter) {
+  const auto result = translateToAttr(R"(
+    function int compute(int a, int b) {
+      return a * b - 2;
+    }
+    int ans = compute(3, 4);
+    int scaled = (ans + 5) * 2;
+  )");
+  zara::sdt::SDTTranslator translator;
+  const std::string ir = translator.dump(result);
+
+  // Direct IR assertion
+  EXPECT_NE(ir.find("begin_func compute(int a, int b)"), std::string::npos);
+  EXPECT_NE(ir.find("call compute, 2"), std::string::npos);
+
+  // Runtime sanity check via TACInterpreter
+  zara::codegen::TACInterpreter vm;
+  (void)vm.execute(result.code);
+  EXPECT_EQ(vm.getInt("ans"), 10);
+  EXPECT_EQ(vm.getInt("scaled"), 30);
 }
