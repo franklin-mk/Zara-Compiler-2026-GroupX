@@ -12,6 +12,8 @@ void TACInterpreter::reset() {
   labels_.clear();
   arrays_.clear();
   objects_.clear();
+  memberRefs_.clear();
+  classParents_.clear();
   callStack_.clear();
   paramQueue_.clear();
   nextObjectId_ = 0;
@@ -253,6 +255,23 @@ std::string TACInterpreter::parseFuncName(const std::string &signature) {
   return paren == std::string::npos ? signature : signature.substr(0, paren);
 }
 
+std::string TACInterpreter::findMethod(const std::string &className,
+                                       const std::string &method) const {
+  std::string current = className;
+  for (std::size_t step = 0; step <= classParents_.size(); ++step) {
+    const std::string candidate = current + "." + method;
+    if (functions_.contains(candidate)) {
+      return candidate;
+    }
+    const auto parent = classParents_.find(current);
+    if (parent == classParents_.end()) {
+      return {};
+    }
+    current = parent->second;
+  }
+  return {};
+}
+
 std::vector<std::string>
 TACInterpreter::parseParamNames(const std::string &signature) {
   std::vector<std::string> names;
@@ -275,9 +294,11 @@ TACInterpreter::parseParamNames(const std::string &signature) {
   return names;
 }
 
-std::optional<Value>
-TACInterpreter::execute(const std::vector<zara::sdt::IRInstruction> &code) {
+std::optional<Value> TACInterpreter::execute(
+    const std::vector<zara::sdt::IRInstruction> &code,
+    const std::unordered_map<std::string, std::string> &classParents) {
   reset();
+  classParents_ = classParents;
 
   // Pass 1: index labels and function boundaries
   for (std::size_t i = 0; i < code.size(); ++i) {
@@ -395,7 +416,24 @@ TACInterpreter::execute(const std::vector<zara::sdt::IRInstruction> &code) {
                     paramQueue_.end());
         paramQueue_.resize(paramQueue_.size() - argc);
       }
-      auto it = functions_.find(ins.arg1);
+      std::string funcName = ins.arg1;
+      std::string thisObject;
+      if (const auto ref = memberRefs_.find(ins.arg1);
+          ref != memberRefs_.end()) {
+        const auto obj = objects_.find(ref->second.objectId);
+        if (obj == objects_.end()) {
+          throw std::runtime_error("TACInterpreter: unknown object '" +
+                                   ref->second.objectId + "'");
+        }
+        thisObject = ref->second.objectId;
+        funcName = findMethod(obj->second.className, ref->second.member);
+        if (funcName.empty()) {
+          throw std::runtime_error("TACInterpreter: unknown method '" +
+                                   ref->second.member + "' on class '" +
+                                   obj->second.className + "'");
+        }
+      }
+      auto it = functions_.find(funcName);
       if (it == functions_.end()) {
         throw std::runtime_error("TACInterpreter: unknown function '" +
                                  ins.arg1 + "'");
@@ -403,6 +441,9 @@ TACInterpreter::execute(const std::vector<zara::sdt::IRInstruction> &code) {
       CallFrame frame;
       frame.returnIp = ip + 1;
       frame.returnTarget = ins.result;
+      if (!thisObject.empty()) {
+        frame.locals["this"] = thisObject;
+      }
       for (std::size_t p = 0; p < it->second.params.size() && p < args.size();
            ++p) {
         frame.locals[it->second.params[p]] = args[p];
@@ -450,20 +491,53 @@ TACInterpreter::execute(const std::vector<zara::sdt::IRInstruction> &code) {
     }
     if (ins.op == "NEW_OBJ") {
       const std::string objId = "obj_" + std::to_string(nextObjectId_++);
-      objects_[objId] = {};
+      ObjectInfo obj;
+      obj.className = ins.arg1;
+      objects_[objId] = std::move(obj);
       setValue(ins.result, objId);
+
+      const std::size_t argc = static_cast<std::size_t>(std::stoul(ins.arg2));
+      std::vector<Value> args;
+      if (paramQueue_.size() >= argc) {
+        args.assign(paramQueue_.end() - static_cast<std::ptrdiff_t>(argc),
+                    paramQueue_.end());
+        paramQueue_.resize(paramQueue_.size() - argc);
+      }
+      // A `new Class(args)` expression invokes `<Class>.init` when declared
+      // with a matching arity; otherwise constructor arguments are ignored.
+      if (argc > 0) {
+        const std::string ctor = findMethod(ins.arg1, "init");
+        if (!ctor.empty() && functions_.at(ctor).params.size() == argc) {
+          CallFrame frame;
+          frame.returnIp = ip + 1;
+          frame.locals["this"] = objId;
+          for (std::size_t p = 0; p < argc; ++p) {
+            frame.locals[functions_.at(ctor).params[p]] = args[p];
+          }
+          callStack_.push_back(std::move(frame));
+          ip = functions_.at(ctor).startIp;
+          continue;
+        }
+      }
       ++ip;
       continue;
     }
     if (ins.op == "MEMBER_LOAD") {
       const std::string objId = std::get<std::string>(resolveValue(ins.arg1));
-      setValue(ins.result, objects_.at(objId).at(ins.arg2));
+      const auto &fields = objects_.at(objId).fields;
+      if (const auto field = fields.find(ins.arg2); field != fields.end()) {
+        setValue(ins.result, field->second);
+      } else {
+        // Uninitialized (including inherited) fields default to zero.
+        setValue(ins.result, int64_t{0});
+      }
+      memberRefs_[ins.result] = {objId, ins.arg2};
       ++ip;
       continue;
     }
     if (ins.op == "MEMBER_STORE") {
       const std::string objId = std::get<std::string>(resolveValue(ins.arg1));
-      objects_.at(objId)[ins.arg2] = resolveValue(ins.result);
+      objects_.at(objId).fields[ins.arg2] = resolveValue(ins.result);
       ++ip;
       continue;
     }

@@ -226,7 +226,8 @@ int main(int argumentCount, char *argumentValues[]) {
 
     if (options->runInterpreter) {
       zara::codegen::TACInterpreter vm;
-      const auto ret = vm.execute(sdtResult.code);
+      const auto ret =
+          vm.execute(sdtResult.code, analyzer.context().classHierarchy());
       if (options->optimize) {
         std::println("--- Week 7 VM Result ---");
       }
@@ -239,7 +240,8 @@ int main(int argumentCount, char *argumentValues[]) {
 
       if (options->optimize) {
         zara::codegen::TACInterpreter optimizedVm;
-        const auto optimizedRet = optimizedVm.execute(codeToRun);
+        const auto optimizedRet =
+            optimizedVm.execute(codeToRun, analyzer.context().classHierarchy());
         std::println("--- Week 8 VM Result ---");
         if (optimizedRet.has_value()) {
           std::visit(

@@ -260,7 +260,8 @@ When `--run` is also supplied, the driver executes both the unoptimized and opti
 │   ├── subprograms_and_classes.zara
 │   ├── logic_and_loops.zara
 │   ├── arrays_and_vm.zara
-│   └── optimization_demo.zara
+│   ├── optimization_demo.zara
+│   └── oop_demo.zara
 │
 ├── include/
 │   ├── Analyzer/
@@ -321,12 +322,12 @@ When `--run` is also supplied, the driver executes both the unoptimized and opti
 | `include/CodeGen/TACInterpreter.hpp`, `src/TACInterpreter.cpp` | TAC interpreter and virtual machine. |
 | `include/Opt/TACOptimizer.hpp`, `src/TACOptimizer.cpp` | Week 8 TAC optimizer (constant folding, DCE, LICM). |
 | `src/PrettyPrintor.cpp` | Human-readable AST output with source locations. |
-| `demos/` | Seven sample Zara programs. |
+| `demos/` | Eight sample Zara programs. |
 | `tests/` | GoogleTest suite. |
 
 ## Demo Programs
 
-The `demos/` directory contains seven sample programs demonstrating the supported language features.
+The `demos/` directory contains eight sample programs demonstrating the supported language features.
 
 | Demo | Features Demonstrated |
 |---|---|
@@ -337,6 +338,7 @@ The `demos/` directory contains seven sample programs demonstrating the supporte
 | `logic_and_loops.zara` | Booleans, `&&`, `||`, `!`, unary `-`, `while`, and relational operators. |
 | `arrays_and_vm.zara` | Dynamic array allocation, indexed reads and writes, and function calls. |
 | `optimization_demo.zara` | Constant folding, dead code elimination, and loop-invariant code motion. |
+| `oop_demo.zara` | Class hierarchies, inheritance, object creation, method overriding, and `this`. |
 
 ## Development Milestones
 
@@ -410,9 +412,17 @@ The `demos/` directory contains seven sample programs demonstrating the supporte
 - Added `demos/optimization_demo.zara` and `tests/TACOptimizerTests.cpp` (**13/13** tests, including VM equivalence and idempotence checks).
 - Verified **204/204 tests passing**.
 
+### Week 9: Object-Oriented Code
+
+- Added a class registry (`ClassInfo` in `SemanticContext`) populated by `DeclarationCollector`, validating `extends` parents and detecting direct and indirect circular inheritance.
+- Semantic analysis resolves inherited fields and methods along the single-inheritance chain, type-checks `obj.method(...)` calls and member access, and accepts derived objects where base class variables are expected.
+- `TACInterpreter` now uses the `extends` chain for inherited/overridden method dispatch, binds `this` to the runtime object, defaults uninitialized/inherited fields to zero, and invokes `<Class>.init` for `new Class(args)` when declared.
+- Added `demos/oop_demo.zara` and `tests/OOPTests.cpp` (**12/12** tests covering valid hierarchies, inheritance, dispatch, constructor arguments, optimizer equivalence, and invalid OOP cases).
+- Verified **216/216 tests passing**.
+
 ## Known Limitations
 
-- Semantic analysis does not yet provide complete class/member type resolution.
+- `super.method(...)` calls are not supported; overriding methods cannot explicitly invoke a base implementation.
 - Control-flow return completeness is not fully verified.
 - Function overloading is not yet implemented.
 - The `TACInterpreter` executes TAC directly in memory rather than generating native x86-64 or C code.
