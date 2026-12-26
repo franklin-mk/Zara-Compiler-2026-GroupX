@@ -22,7 +22,9 @@
 
 - [x] **Code generation (VM backend):** Implemented `zara::codegen::TACInterpreter` to execute TAC directly in-memory, supporting globals, function call stacks, arithmetic, relational/logical operators, control flow, arrays, and object member operations.
 
-- [x] **Command-line source-file arguments:** Updated `src/main.cpp` to accept `--parser=td`, `--parser=bu`, `--run`, `--help`, and explicit source-file paths while preserving fallback scanning of `demos/`.
+- [x] **Command-line source-file arguments:** Updated `src/main.cpp` to accept `--parser=td`, `--parser=bu`, `--optimize`, `--run`, `--help`, and explicit source-file paths while preserving fallback scanning of `demos/`.
+
+- [x] **Week 8 TAC optimization:** Implemented `zara::opt::TACOptimizer` with constant folding, algebraic identities, dead/unreachable code elimination, and loop-invariant code motion; added `--optimize` before/after TAC dump with VM equivalence checks, `demos/optimization_demo.zara`, and `tests/TACOptimizerTests.cpp`.
 
 - [x] **Additional demo programs:** Expanded `demos/` to 6 passing programs covering the full grammar (`main.zara`, `elsematching.zara`, `control_flow.zara`, `subprograms_and_classes.zara`, `logic_and_loops.zara`, and `arrays_and_vm.zara`).
 
@@ -33,12 +35,12 @@
   - *`TACInterpreter` sanity checks:* Paired direct IR assertions with `TACInterpreter::execute(...)` runtime checks on control flow, loops, function calls, and arithmetic.
   - *Cleanup:* Refactored repeated `Lexer -> BUParser -> SemanticAnalyzer -> SDTTranslator` setup into a `translateToAttr()` helper.
 
-## Pending (Weeks 8–11)
+## Pending (Weeks 9–11)
 
-- [ ] **Remaining work for Weeks 8–11:** Complete the upcoming course milestones beyond the Week 7 TAC IR and VM backend implementation.
+- [ ] **Remaining work for Weeks 9–11:** Complete the upcoming course milestones beyond the Week 8 TAC optimizer (e.g. register allocation or native code generation).
 
 ## Verification
 
-- [x] Run the complete test suite after each major implementation change (**191/191 tests passing** via `ctest --test-dir build --output-on-failure`, including **21/21** in `SDTTranslatorTests`).
+- [x] Run the complete test suite after each major implementation change (**204/204 tests passing** via `ctest --test-dir build --output-on-failure`, including **13/13** in `TACOptimizerTests` and **21/21** in `SDTTranslatorTests`).
 - [x] Ensure the top-down and bottom-up parsers remain consistent in parsing behavior, precedence, associativity, and error reporting.
 - [x] Update project documentation (`README.md`) to reflect newly implemented Week 7 features and CLI usage instructions.
