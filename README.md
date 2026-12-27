@@ -180,6 +180,7 @@ The `zara_compiler` executable supports:
 - Compiling individual source files.
 - Compiling multiple source files.
 - Executing generated TAC using the built-in virtual machine.
+- Optimizing generated TAC with constant folding, dead code elimination, and loop-invariant code motion (`--optimize`).
 - Automatically scanning the `demos/` directory when no source files are supplied.
 
 The default parser backend is the Bison bottom-up parser.
@@ -232,6 +233,16 @@ Combine execution with parser selection:
 ./build/zara_compiler --parser=td --run demos/logic_and_loops.zara
 ```
 
+### Optimize Generated TAC
+
+Use `--optimize` to run the Week 8 TAC optimizer and print both the original and optimized instruction sequences along with per-pass statistics:
+
+```bash
+./build/zara_compiler --optimize --run demos/optimization_demo.zara
+```
+
+When `--run` is also supplied, the driver executes both the unoptimized and optimized TAC in `TACInterpreter` and reports whether the results match.
+
 ### Display CLI Help
 
 ```bash
@@ -248,11 +259,13 @@ Combine execution with parser selection:
 │   ├── control_flow.zara
 │   ├── subprograms_and_classes.zara
 │   ├── logic_and_loops.zara
-│   └── arrays_and_vm.zara
+│   ├── arrays_and_vm.zara
+│   └── optimization_demo.zara
 │
 ├── include/
 │   ├── Analyzer/
 │   ├── CodeGen/
+│   ├── Opt/
 │   ├── Parser/
 │   ├── SDT/
 │   ├── BUParser.hpp
@@ -271,6 +284,7 @@ Combine execution with parser selection:
 │   ├── SemanticAnalyzer.cpp
 │   ├── SymbolTable.cpp
 │   ├── TACInterpreter.cpp
+│   ├── TACOptimizer.cpp
 │   ├── TDParser.cpp
 │   ├── lex.l
 │   └── main.cpp
@@ -281,7 +295,8 @@ Combine execution with parser selection:
 │   ├── SymbolTableTests.cpp
 │   ├── SemanticAnalyzerTests.cpp
 │   ├── SDTTranslatorTests.cpp
-│   └── TACInterpreterTests.cpp
+│   ├── TACInterpreterTests.cpp
+│   └── TACOptimizerTests.cpp
 │
 ├── CMakeLists.txt
 ├── README.md
@@ -304,13 +319,14 @@ Combine execution with parser selection:
 | `include/Analyzer/` | Semantic types and semantic context. |
 | `include/SDT/`, `src/SDTTranslator.cpp` | Syntax-directed translation and TAC generation. |
 | `include/CodeGen/TACInterpreter.hpp`, `src/TACInterpreter.cpp` | TAC interpreter and virtual machine. |
+| `include/Opt/TACOptimizer.hpp`, `src/TACOptimizer.cpp` | Week 8 TAC optimizer (constant folding, DCE, LICM). |
 | `src/PrettyPrintor.cpp` | Human-readable AST output with source locations. |
-| `demos/` | Six sample Zara programs. |
+| `demos/` | Seven sample Zara programs. |
 | `tests/` | GoogleTest suite. |
 
 ## Demo Programs
 
-The `demos/` directory contains six sample programs demonstrating the supported language features.
+The `demos/` directory contains seven sample programs demonstrating the supported language features.
 
 | Demo | Features Demonstrated |
 |---|---|
@@ -320,6 +336,7 @@ The `demos/` directory contains six sample programs demonstrating the supported 
 | `subprograms_and_classes.zara` | Classes, inheritance, `this.member`, recursive factorial, and object construction. |
 | `logic_and_loops.zara` | Booleans, `&&`, `||`, `!`, unary `-`, `while`, and relational operators. |
 | `arrays_and_vm.zara` | Dynamic array allocation, indexed reads and writes, and function calls. |
+| `optimization_demo.zara` | Constant folding, dead code elimination, and loop-invariant code motion. |
 
 ## Development Milestones
 
@@ -382,6 +399,16 @@ The `demos/` directory contains six sample programs demonstrating the supported 
   - Scoping rules, variable shadowing, scope isolation across functions, and sequential temporary variable naming.
   - `TACInterpreter` runtime sanity checks paired with direct IR assertions.
 - Verified **191/191 tests passing**.
+
+### Week 8: TAC Optimization
+
+- Implemented `zara::opt::TACOptimizer` over the existing Week 7 TAC with an instruction-level CFG and dominator analysis.
+- Constant folding and algebraic identities (`x + 0`, `x * 1`, etc.), preserving `int64_t` vs `double` runtime types and refusing to fold division by zero or overflow.
+- Dead code elimination: unreachable instructions and dead pure assignments, while preserving jump-target labels, side-effecting operations, and potentially throwing divisions.
+- Loop-invariant code motion: hoists provably numeric, dominating invariant computations immediately before loop headers when entry paths are unique.
+- Added the `--optimize` CLI flag with before/after TAC, `OptimizationStats`, and VM result comparison via `--run`.
+- Added `demos/optimization_demo.zara` and `tests/TACOptimizerTests.cpp` (**13/13** tests, including VM equivalence and idempotence checks).
+- Verified **204/204 tests passing**.
 
 ## Known Limitations
 

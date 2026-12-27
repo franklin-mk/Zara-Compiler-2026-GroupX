@@ -14,6 +14,7 @@
 #include "CodeGen/TACInterpreter.hpp"
 #include "LexemeToSymbolTable.hpp"
 #include "Lexer.hpp"
+#include "Opt/TACOptimizer.hpp"
 #include "Parser/PrettyPrintor.hpp"
 #include "SDT/SDTTranslator.hpp"
 #include "SemanticAnalyzer.hpp"
@@ -30,6 +31,7 @@ enum class ParserChoice {
 struct CliOptions {
   ParserChoice parserChoice = ParserChoice::BottomUp;
   bool runInterpreter = false;
+  bool optimize = false;
   std::vector<std::filesystem::path> inputFiles;
 };
 
@@ -44,14 +46,17 @@ parseCliOptions(int argumentCount, char *argumentValues[]) {
       options.parserChoice = ParserChoice::BottomUp;
     } else if (argument == "--run") {
       options.runInterpreter = true;
+    } else if (argument == "--optimize") {
+      options.optimize = true;
     } else if (argument == "--help" || argument == "-h") {
       std::println("Usage: zara_compiler [--parser=td|--parser=bu] [--run] "
-                   "[file1.zara ...]");
+                   "[--optimize] [file1.zara ...]");
       return std::nullopt;
     } else if (argument.starts_with('-')) {
       std::println(stderr,
                    "Unknown option: {}. Usage: zara_compiler "
-                   "[--parser=td|--parser=bu] [--run] [file1.zara ...]",
+                   "[--parser=td|--parser=bu] [--run] [--optimize] "
+                   "[file1.zara ...]",
                    argument);
       return std::nullopt;
     } else {
@@ -202,12 +207,50 @@ int main(int argumentCount, char *argumentValues[]) {
     std::println("--- Week 7 TAC Intermediate Instructions ---");
     std::print("{}", translator.dump(sdtResult));
 
+    std::vector<zara::sdt::IRInstruction> codeToRun = sdtResult.code;
+    if (options->optimize) {
+      zara::opt::OptimizationStats stats;
+      const auto optimized =
+          zara::opt::TACOptimizer::optimize(sdtResult.code, stats);
+      std::println("--- Week 8 Optimized TAC Instructions ---");
+      for (const auto &instr : optimized) {
+        std::println("{}", instr.toString());
+      }
+      std::println(
+          "Optimization: {} -> {} instructions ({} folded, {} eliminated, "
+          "{} hoisted)",
+          stats.instructionsBefore, stats.instructionsAfter, stats.folded,
+          stats.eliminated, stats.hoisted);
+      codeToRun = optimized;
+    }
+
     if (options->runInterpreter) {
       zara::codegen::TACInterpreter vm;
       const auto ret = vm.execute(sdtResult.code);
+      if (options->optimize) {
+        std::println("--- Week 7 VM Result ---");
+      }
       if (ret.has_value()) {
         std::visit([](const auto &v) { std::println("Return value: {}", v); },
                    *ret);
+      } else {
+        std::println("No top-level return value.");
+      }
+
+      if (options->optimize) {
+        zara::codegen::TACInterpreter optimizedVm;
+        const auto optimizedRet = optimizedVm.execute(codeToRun);
+        std::println("--- Week 8 VM Result ---");
+        if (optimizedRet.has_value()) {
+          std::visit(
+              [](const auto &v) { std::println("Return value: {}", v); },
+              *optimizedRet);
+        } else {
+          std::println("No top-level return value.");
+        }
+        const bool match = ret.has_value() == optimizedRet.has_value() &&
+                           (!ret.has_value() || *ret == *optimizedRet);
+        std::println("Results match: {}", match ? "yes" : "no");
       }
     }
     std::println("");
