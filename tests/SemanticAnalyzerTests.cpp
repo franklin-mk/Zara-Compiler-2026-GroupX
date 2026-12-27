@@ -145,3 +145,67 @@ TEST(SemanticAnalyzerTests, ArgumentTypeMismatchMessage) {
   EXPECT_EQ(analyzer.errors()[0].message,
             "Argument 1 of 'f' expects 'int', got 'string'.");
 }
+
+TEST(SemanticAnalyzerTests, RejectsDuplicateParameterInMethod) {
+  auto analyzer = analyzeSource(R"(
+    class C {
+      function int f(int x, int x) { return x; }
+    }
+  )");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Duplicate parameter 'x' in function 'f'.");
+}
+
+TEST(SemanticAnalyzerTests, RejectsReturningValueFromVoidFunction) {
+  auto analyzer = analyzeSource(R"(
+    function void f() { return 5; }
+  )");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Return type mismatch: expected 'void', got 'int'.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapUnknownFieldTypeIsNotDiagnosed) {
+  auto analyzer = analyzeSource("class C { Ghost g; }");
+  ASSERT_EQ(analyzer.errors().size(), 1u)
+      << "typeFromName() accepts any identifier as a class type";
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Unknown type 'Ghost' for field 'g' in class 'C'.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapUnknownVariableTypeIsNotDiagnosed) {
+  auto analyzer = analyzeSource("Ghost g;");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Unknown type 'Ghost' in declaration of 'g'.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapUnknownParameterTypeIsNotDiagnosed) {
+  auto analyzer = analyzeSource("function int f(Ghost g) { return 1; }");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Unknown type 'Ghost' in parameter 'g' of function 'f'.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapMissingReturnOnSomeControlFlowPaths) {
+  auto analyzer = analyzeSource(R"(
+    function int f(int x) {
+      if (x > 0) {
+        return 1;
+      }
+    }
+  )");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Non-void function 'f' may exit without returning a value.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapAssignmentToFunctionNameIsNotDiagnosed) {
+  auto analyzer = analyzeSource(R"(
+    function int f() { return 1; }
+    f = 2;
+  )");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message, "Invalid assignment target.");
+}

@@ -602,3 +602,126 @@ TEST(SDTTranslatorTests, SanityChecksFunctionCallAndArithmeticWithTACInterpreter
   EXPECT_EQ(vm.getInt("ans"), 10);
   EXPECT_EQ(vm.getInt("scaled"), 30);
 }
+
+// ============================================================================
+// Array and stack codegen, inheritance field layout, overload symbols
+// ============================================================================
+
+TEST(SDTTranslatorTests, TranslatesDynamicArrayAllocationAndIndexedStoreLoadExact) {
+  const std::string ir = translateSource(R"(
+    array nums = new int[3];
+    nums[1] = 7;
+    int v = nums[1];
+  )");
+
+  EXPECT_EQ(ir,
+            "t0 = new int[3]\n"
+            "nums = t0\n"
+            "nums[1] = 7\n"
+            "t1 = nums[1]\n"
+            "v = t1\n");
+}
+
+TEST(SDTTranslatorTests, TranslatesInitializerListWithComputedElementsExact) {
+  const std::string ir = translateSource(R"(
+    int k = 3;
+    array a = {k, k + 1, 2 * k};
+    int last = a[2];
+  )");
+
+  EXPECT_EQ(ir,
+            "k = 3\n"
+            "t0 = k + 1\n"
+            "t1 = 2 * k\n"
+            "t2 = {k, t0, t1}\n"
+            "a = t2\n"
+            "t3 = a[2]\n"
+            "last = t3\n");
+}
+
+TEST(SDTTranslatorTests, TranslatesInheritedFieldLayoutAndMethodOverridesExact) {
+  const std::string ir = translateSource(R"(
+    class Base {
+      int a;
+      int b;
+      function int tag() { return 1; }
+    }
+    class Derived extends Base {
+      float c;
+      function int tag() { return 2; }
+    }
+    Derived d = new Derived();
+    d.a = 4;
+    int first = d.a;
+    int t = d.tag();
+  )");
+
+  EXPECT_EQ(ir,
+            "begin_func Base.tag()\n"
+            "return 1\n"
+            "end_func Base.tag\n"
+            "begin_func Derived.tag()\n"
+            "return 2\n"
+            "end_func Derived.tag\n"
+            "t0 = new Derived(0)\n"
+            "d = t0\n"
+            "d.a = 4\n"
+            "t1 = d.a\n"
+            "first = t1\n"
+            "t2 = d.tag\n"
+            "t3 = call t2, 0\n"
+            "t = t3\n");
+}
+
+TEST(SDTTranslatorTests, ExposesGapStackPushPopCodegenEmitsNoStackInstructions) {
+  // The existing exact-IR test locks in CALL-based stack operations, which the
+  // VM cannot execute. Expect dedicated stack opcodes instead.
+  const std::string ir = translateSource(R"(
+    stack s = new stack();
+    s.push(7);
+    int v = s.pop();
+  )");
+
+  EXPECT_NE(ir.find("PUSH"), std::string::npos) << "Generated IR:\n" << ir;
+  EXPECT_NE(ir.find("POP"), std::string::npos) << "Generated IR:\n" << ir;
+}
+
+TEST(SDTTranslatorTests, ExposesGapStackInitializerListCodegenTreatsStackAsArray) {
+  const std::string ir = translateSource(R"(
+    stack s = {1, 2, 3};
+    int top = s.pop();
+  )");
+
+  EXPECT_NE(ir.find("POP"), std::string::npos) << "Generated IR:\n" << ir;
+}
+
+TEST(SDTTranslatorTests, ExposesGapOverloadedMethodCodegenEmitsDistinctSymbols) {
+  const std::string ir = translateSource(R"(
+    class Calc {
+      function int add(int a) { return a + 1; }
+      function int add(int a, int b) { return a + b; }
+    }
+  )");
+
+  size_t addSymbols = 0;
+  std::string::size_type pos = 0;
+  while ((pos = ir.find("begin_func Calc.add", pos)) != std::string::npos) {
+    ++addSymbols;
+    pos += 1;
+  }
+  EXPECT_EQ(addSymbols, 2u) << "Expected one TAC function per overload:\n" << ir;
+}
+
+TEST(SDTTranslatorTests, ExposesGapInheritedFieldShadowingHasAmbiguousMemberNames) {
+  const std::string ir = translateSource(R"(
+    class Base { int x; }
+    class Derived extends Base { int x; }
+    Derived d = new Derived();
+    d.x = 2;
+  )");
+
+  // With two 'x' field slots in the hierarchy, TAC must qualify member names
+  // (e.g. Base.x vs Derived.x); a bare 'this.x'/'d.x' cannot address both.
+  EXPECT_NE(ir.find("Base.x"), std::string::npos) << "Generated IR:\n" << ir;
+  EXPECT_NE(ir.find("Derived.x"), std::string::npos) << "Generated IR:\n" << ir;
+}
