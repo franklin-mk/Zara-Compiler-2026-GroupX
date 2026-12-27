@@ -1,6 +1,7 @@
 #ifndef SEMANTIC_CONTEXT_HPP
 #define SEMANTIC_CONTEXT_HPP
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@ public:
     currentClassName_.clear();
     classes_.clear();
     classParents_.clear();
+    arraySizes_.clear();
   }
 
   void pushScope() { symbols_.pushScope(); }
@@ -162,7 +164,39 @@ public:
     if (a.kind == TypeKind::Class)
       return a.className == b.className;
 
+    if (a.kind == TypeKind::Array || a.kind == TypeKind::Stack)
+      return a.elementTypeName == b.elementTypeName;
+
     return true;
+  }
+
+  [[nodiscard]] bool isValidTypeName(const std::string &name,
+                                     bool allowVoid = false) const {
+    const std::string base = stripArraySuffix(name);
+    if (base == "int" || base == "float" || base == "string" ||
+        base == "bool" || base == "array" || base == "stack" ||
+        (allowVoid && base == "void")) {
+      return true;
+    }
+    return findClass(base) != nullptr;
+  }
+
+  [[nodiscard]] static std::string stripArraySuffix(const std::string &name) {
+    return name.size() > 2 && name.ends_with("[]")
+               ? name.substr(0, name.size() - 2)
+               : name;
+  }
+
+  void recordArraySize(const std::string &name, std::size_t size) {
+    arraySizes_[name] = size;
+  }
+
+  [[nodiscard]] std::optional<std::size_t>
+  arraySize(const std::string &name) const {
+    if (const auto it = arraySizes_.find(name); it != arraySizes_.end()) {
+      return it->second;
+    }
+    return std::nullopt;
   }
 
   [[nodiscard]] bool isAssignable(const Type &target,
@@ -183,11 +217,19 @@ public:
     if (target.kind == TypeKind::Float && source.kind == TypeKind::Int)
       return true;
 
-    // Initializer lists are represented as generic array literals in the AST.
-    // Allow them to initialize array/stack targets.
+    // Typed arrays and stacks accept homogeneous initializer lists and
+    // covariant element types; arrays and stacks remain distinct types.
     if ((target.kind == TypeKind::Array || target.kind == TypeKind::Stack) &&
         (source.kind == TypeKind::Array || source.kind == TypeKind::Stack)) {
-      return true;
+      const bool compatibleKinds =
+          target.kind == source.kind || source.isInitializerList;
+      if (!compatibleKinds)
+        return false;
+      if (source.elementTypeName.empty() || target.elementTypeName.empty())
+        return true;
+      const Type targetElem = typeFromName(target.elementTypeName);
+      const Type sourceElem = typeFromName(source.elementTypeName);
+      return isAssignable(targetElem, sourceElem);
     }
 
     return false;
@@ -226,6 +268,7 @@ private:
   std::string currentClassName_;
   std::unordered_map<std::string, ClassInfo> classes_;
   std::unordered_map<std::string, std::string> classParents_;
+  std::unordered_map<std::string, std::size_t> arraySizes_;
 };
 
 } // namespace zara::semantic

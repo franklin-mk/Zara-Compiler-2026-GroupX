@@ -7,7 +7,6 @@
 %define api.token.constructor
 %define parse.error custom
 %locations
-%define parse.lac full
 %parse-param { ::BUParser& buParser }
 %lex-param { ::BUParser& buParser }
 
@@ -78,6 +77,7 @@
 %token NEW "new"
 %token EXTENDS "extends"
 %token THIS "this"
+%token SUPERKW "super"
 
 // Operators and delimiters.
 %token ASSIGNMENT "="
@@ -103,6 +103,7 @@
 %token RIGHTBRACE "}"
 %token LEFTBRACKET "["
 %token RIGHTBRACKET "]"
+%token ARRAY_SUFFIX "[]"
 
 // The dangling-else conflict is resolved in favour of shifting ELSE, which
 // binds an else to the nearest unmatched if (the same behaviour as TDParser).
@@ -162,7 +163,7 @@
 %type <std::vector<zara::ast::ExprPtr>> expression_list
 %type <std::vector<zara::ast::ExprPtr>> initializer_list
 
-%type <std::string> type_name
+%type <std::string> base_type type_name typed_type_name
 %type <std::optional<std::string>> class_extends
 %type <BUParserFunctionTail> function_tail
 %type <BUParserClassBody> class_body
@@ -521,7 +522,7 @@ variable_declaration:
   ;
 
 variable_declaration_core:
-    type_name IDENTIFIER variable_initializer {
+    typed_type_name IDENTIFIER variable_initializer {
       $$ = VarDeclStmt{
           .line = buLine(@1),
           .column = buColumn(@1),
@@ -548,7 +549,7 @@ function_declaration:
           .body = std::move($3.body),
       };
     }
-  | FUNCTION type_name IDENTIFIER function_tail {
+  | FUNCTION typed_type_name IDENTIFIER function_tail {
       $$ = FunctionDeclStmt{
           .line = buLine(@1),
           .column = buColumn(@1),
@@ -582,7 +583,7 @@ parameter_list:
   ;
 
 parameter:
-    type_name IDENTIFIER {
+    typed_type_name IDENTIFIER {
       $$ = Parameter{
           .typeName = std::move($1),
           .name = std::move($2),
@@ -626,6 +627,15 @@ class_body:
   ;
 
 type_name:
+    base_type { $$ = std::move($1); }
+  ;
+
+typed_type_name:
+    type_name { $$ = std::move($1); }
+  | type_name ARRAY_SUFFIX { $$ = std::move($1) + "[]"; }
+  ;
+
+base_type:
     STRINGKW { $$ = "string"; }
   | FLOATKW { $$ = "float"; }
   | INTEGERKW { $$ = "int"; }
@@ -900,6 +910,8 @@ parser::symbol_type yylex(::BUParser& buParser) {
     return parser::make_EXTENDS(tokenLocation);
   case TokenType::THIS:
     return parser::make_THIS(tokenLocation);
+  case TokenType::SUPERKW:
+    return parser::make_SUPERKW(tokenLocation);
 
   case TokenType::ASSIGNMENT:
     return parser::make_ASSIGNMENT(tokenLocation);
@@ -947,6 +959,8 @@ parser::symbol_type yylex(::BUParser& buParser) {
     return parser::make_LEFTBRACKET(tokenLocation);
   case TokenType::RIGHTBRACKET:
     return parser::make_RIGHTBRACKET(tokenLocation);
+  case TokenType::ARRAY_SUFFIX:
+    return parser::make_ARRAY_SUFFIX(tokenLocation);
 
   case TokenType::ENDOFFILE:
     return parser::make_YYEOF(tokenLocation);

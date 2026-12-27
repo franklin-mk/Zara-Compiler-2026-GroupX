@@ -1,5 +1,6 @@
 #include "SemanticAnalyzer.hpp"
 
+#include <exception>
 #include <format>
 #include <variant>
 
@@ -18,9 +19,11 @@ std::string typeToString(const Type &type) {
   case TypeKind::String:
     return "string";
   case TypeKind::Array:
-    return "array";
+    return type.elementTypeName.empty() ? "array"
+                                        : type.elementTypeName + "[]";
   case TypeKind::Stack:
-    return "stack";
+    return type.elementTypeName.empty() ? "stack"
+                                        : "stack<" + type.elementTypeName + ">";
   case TypeKind::Bool:
     return "bool";
   case TypeKind::Void:
@@ -48,8 +51,27 @@ Type typeFromName(std::string_view name) {
     return Type::Void();
   if (name == "bool")
     return Type::Bool();
+  if (name.ends_with("[]")) {
+    const std::string base(name.substr(0, name.size() - 2));
+    if (base == "array" || base == "stack") {
+      return Type::Array();
+    }
+    return Type::Array(base);
+  }
   return Type::Class(std::string(name));
 }
+
+namespace {
+
+void validateTypeName(SemanticContext &context, const std::string &typeName,
+                      size_t line, size_t column, std::string_view where) {
+  if (!context.isValidTypeName(typeName)) {
+    context.report(line, column,
+                   std::format("Unknown type '{}' {}", typeName, where));
+  }
+}
+
+} // namespace
 
 void SemanticAnalyzer::analyze(const zara::ast::Program &program) {
   context_.reset();
@@ -76,6 +98,16 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
       continue;
     if (const auto *fn =
             std::get_if<zara::ast::FunctionDeclStmt>(&stmtPtr->node)) {
+      if (fn->returnType) {
+        validateTypeName(context_, *fn->returnType, fn->line, fn->column,
+                         std::format("for return type of function '{}'.",
+                                     fn->name));
+      }
+      for (const auto &p : fn->parameters) {
+        validateTypeName(context_, p.typeName, p.line, p.column,
+                         std::format("for parameter '{}' of function '{}'.",
+                                     p.name, fn->name));
+      }
       SymbolInfo sym;
       sym.name = fn->name;
       sym.type = fn->returnType ? typeFromName(*fn->returnType) : Type::Void();
@@ -152,6 +184,9 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
     info.name = cls->name;
     info.baseClass = cls->baseClass;
     for (const auto &field : cls->fields) {
+      validateTypeName(context_, field.typeName, field.line, field.column,
+                       std::format("for field '{}' in class '{}'.", field.name,
+                                   cls->name));
       SymbolInfo sym;
       sym.name = field.name;
       sym.type = typeFromName(field.typeName);
@@ -164,6 +199,18 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
       }
     }
     for (const auto &method : cls->methods) {
+      if (method.returnType) {
+        validateTypeName(context_, *method.returnType, method.line,
+                         method.column,
+                         std::format("for return type of method '{}' in class "
+                                     "'{}'.",
+                                     method.name, cls->name));
+      }
+      for (const auto &p : method.parameters) {
+        validateTypeName(context_, p.typeName, p.line, p.column,
+                         std::format("for parameter '{}' of method '{}'.",
+                                     p.name, method.name));
+      }
       SymbolInfo sym;
       sym.name = method.name;
       sym.type =
@@ -203,6 +250,8 @@ void StatementAnalyzer::analyzeBlock(SemanticContext &context,
 
 void StatementAnalyzer::analyzeVarDecl(SemanticContext &context,
                                        const zara::ast::VarDeclStmt &decl) {
+  validateTypeName(context, decl.typeName, decl.line, decl.column,
+                   std::format("in declaration of '{}'.", decl.name));
   Type declaredType = typeFromName(decl.typeName);
   if (decl.initializer) {
     Type initType = ExpressionAnalyzer::analyzeExpr(context, *decl.initializer);
@@ -212,6 +261,26 @@ void StatementAnalyzer::analyzeVarDecl(SemanticContext &context,
           std::format(
               "Cannot initialize '{}' of type '{}' with value of type '{}'.",
               decl.name, typeToString(declaredType), typeToString(initType)));
+    }
+    if (const auto *list = std::get_if<zara::ast::InitializerListExpr>(
+            &decl.initializer->node)) {
+      context.recordArraySize(decl.name, list->elements.size());
+    } else if (const auto *nw =
+                   std::get_if<zara::ast::NewExpr>(&decl.initializer->node);
+               nw && nw->isArrayAllocation && nw->arraySize &&
+               std::holds_alternative<zara::ast::LiteralExpr>(
+                   nw->arraySize->node)) {
+      const auto &lit =
+          std::get<zara::ast::LiteralExpr>(nw->arraySize->node);
+      if (lit.kind == zara::ast::LiteralKind::INT) {
+        try {
+          const long long sz = std::stoll(lit.value);
+          if (sz >= 0) {
+            context.recordArraySize(decl.name, static_cast<size_t>(sz));
+          }
+        } catch (const std::exception &) {
+        }
+      }
     }
   }
 
@@ -731,7 +800,32 @@ Type ExpressionAnalyzer::operator()(const zara::ast::IndexExpr &node) const {
                     std::format("Array index must be 'int', got '{}'.",
                                 typeToString(idxType)));
   }
-  return Type::Unknown();
+  // Bounds checks are performed at initialization/analysis for constant
+  // indices on arrays with statically known sizes.
+  if (node.array && node.index &&
+      std::holds_alternative<zara::ast::IdentifierExpr>(node.array->node) &&
+      std::holds_alternative<zara::ast::LiteralExpr>(node.index->node) &&
+      idxType.kind == TypeKind::Int) {
+    const auto &id = std::get<zara::ast::IdentifierExpr>(node.array->node);
+    const auto &lit = std::get<zara::ast::LiteralExpr>(node.index->node);
+    if (lit.kind == zara::ast::LiteralKind::INT) {
+      if (const auto size = context_.arraySize(id.name)) {
+        try {
+          const long long idx = std::stoll(lit.value);
+          if (idx < 0 || static_cast<size_t>(idx) >= *size) {
+            context_.report(node.index->line, node.index->column,
+                            std::format("Array index {} is out of bounds for "
+                                        "size {}.",
+                                        idx, *size));
+          }
+        } catch (const std::exception &) {
+        }
+      }
+    }
+  }
+  return arrType.kind == TypeKind::Array && !arrType.elementTypeName.empty()
+             ? typeFromName(arrType.elementTypeName)
+             : Type::Unknown();
 }
 
 Type ExpressionAnalyzer::operator()(const zara::ast::NewExpr &node) const {
@@ -740,18 +834,43 @@ Type ExpressionAnalyzer::operator()(const zara::ast::NewExpr &node) const {
       (void)analyzeExpr(context_, *arg);
   }
   if (node.arraySize) {
+    const std::string elem = SemanticContext::stripArraySuffix(node.typeName);
+    if (!context_.isValidTypeName(elem)) {
+      context_.report(expr_.line, expr_.column,
+                      std::format("Unknown class '{}' in array allocation.",
+                                  elem));
+    }
     Type sz = analyzeExpr(context_, *node.arraySize);
     if (!sz.isUnknown() && sz.kind != TypeKind::Int) {
       context_.report(
           node.arraySize->line, node.arraySize->column,
           std::format("Array size must be 'int', got '{}'.", typeToString(sz)));
+    } else if (std::holds_alternative<zara::ast::LiteralExpr>(
+                   node.arraySize->node)) {
+      const auto &lit =
+          std::get<zara::ast::LiteralExpr>(node.arraySize->node);
+      if (lit.kind == zara::ast::LiteralKind::INT) {
+        try {
+          if (std::stoll(lit.value) < 0) {
+            context_.report(node.arraySize->line, node.arraySize->column,
+                            "Array size must be non-negative.");
+          }
+        } catch (const std::exception &) {
+        }
+      }
     }
-    return Type::Array();
+    return Type::Array(node.typeName);
   }
   const Type result = typeFromName(node.typeName);
-  if (result.kind == TypeKind::Class && !context_.findClass(result.className)) {
+  if (result.kind == TypeKind::Class) {
+    if (!context_.isValidTypeName(node.typeName)) {
+      context_.report(expr_.line, expr_.column,
+                      std::format("Unknown class '{}' in object creation.",
+                                  node.typeName));
+    }
+  } else if (!context_.isValidTypeName(node.typeName)) {
     context_.report(expr_.line, expr_.column,
-                    std::format("Unknown class '{}' in object creation.",
+                    std::format("Cannot instantiate built-in type '{}'.",
                                 node.typeName));
   }
   return result;
@@ -759,11 +878,32 @@ Type ExpressionAnalyzer::operator()(const zara::ast::NewExpr &node) const {
 
 Type ExpressionAnalyzer::operator()(
     const zara::ast::InitializerListExpr &node) const {
+  std::string commonElementType;
+  bool mixed = false;
   for (const auto &el : node.elements) {
-    if (el)
-      (void)analyzeExpr(context_, *el);
+    if (!el)
+      continue;
+    Type t = analyzeExpr(context_, *el);
+    if (t.isUnknown())
+      continue;
+    const std::string name = typeToString(t);
+    if (commonElementType.empty()) {
+      commonElementType = name;
+    } else if (commonElementType != name) {
+      // Accept numeric widening (int -> float) inside initializer lists.
+      if (!((commonElementType == "int" && name == "float") ||
+            (commonElementType == "float" && name == "int"))) {
+        mixed = true;
+      } else if (name == "float") {
+        commonElementType = "float";
+      }
+    }
   }
-  return Type::Array();
+  if (mixed) {
+    context_.report(expr_.line, expr_.column,
+                    "Initializer list elements must all have the same type.");
+  }
+  return Type::Array(commonElementType, true);
 }
 
 } // namespace zara::semantic

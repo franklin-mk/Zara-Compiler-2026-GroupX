@@ -22,18 +22,27 @@ enum class TypeKind {
 
 struct Type {
   TypeKind kind{TypeKind::Unknown};
-  std::string className; // for class/object types
+  std::string className;       // for class/object types
+  std::string elementTypeName; // for typed arrays/stacks
+  bool isInitializerList{false};
 
-  [[nodiscard]] static Type Int() { return {TypeKind::Int, {}}; }
-  [[nodiscard]] static Type Float() { return {TypeKind::Float, {}}; }
-  [[nodiscard]] static Type String() { return {TypeKind::String, {}}; }
-  [[nodiscard]] static Type Array() { return {TypeKind::Array, {}}; }
-  [[nodiscard]] static Type Stack() { return {TypeKind::Stack, {}}; }
-  [[nodiscard]] static Type Bool() { return {TypeKind::Bool, {}}; }
-  [[nodiscard]] static Type Void() { return {TypeKind::Void, {}}; }
-  [[nodiscard]] static Type Unknown() { return {TypeKind::Unknown, {}}; }
+  [[nodiscard]] static Type Int() { return {TypeKind::Int, {}, {}, false}; }
+  [[nodiscard]] static Type Float() { return {TypeKind::Float, {}, {}, false}; }
+  [[nodiscard]] static Type String() { return {TypeKind::String, {}, {}, false}; }
+  [[nodiscard]] static Type Array(std::string elementTypeName = "",
+                                  bool isList = false) {
+    return {TypeKind::Array, {}, std::move(elementTypeName), isList};
+  }
+  [[nodiscard]] static Type Stack(std::string elementTypeName = "") {
+    return {TypeKind::Stack, {}, std::move(elementTypeName), false};
+  }
+  [[nodiscard]] static Type Bool() { return {TypeKind::Bool, {}, {}, false}; }
+  [[nodiscard]] static Type Void() { return {TypeKind::Void, {}, {}, false}; }
+  [[nodiscard]] static Type Unknown() {
+    return {TypeKind::Unknown, {}, {}, false};
+  }
   [[nodiscard]] static Type Class(std::string name) {
-    return {TypeKind::Class, std::move(name)};
+    return {TypeKind::Class, std::move(name), {}, false};
   }
 
   [[nodiscard]] bool isNumeric() const {

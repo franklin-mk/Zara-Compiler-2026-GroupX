@@ -36,6 +36,7 @@ enum class TokenType {
   RIGHTBRACE,
   LEFTBRACKET,
   RIGHTBRACKET,
+  ARRAY_SUFFIX,
 
   IDENTIFIER,
 
@@ -50,6 +51,7 @@ enum class TokenType {
   NEW,
   EXTENDS,
   THIS,
+  SUPERKW,
 
   ENDOFFILE,
 };

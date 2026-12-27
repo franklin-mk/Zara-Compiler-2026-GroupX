@@ -298,14 +298,19 @@ bool TDParser::supportsMemberAccess(const Expr *expression) const {
 }
 
 std::optional<std::string> TDParser::parseTypeName() {
+  std::string base;
   if (isTypeKeyword(peekToken().type)) {
-    return std::string(typeKeywordToString(advanceToken().type));
+    base = std::string(typeKeywordToString(advanceToken().type));
+  } else if (checkToken(TokenType::IDENTIFIER)) {
+    base = resolveTokenLexeme(advanceToken());
+  } else {
+    reportError(peekToken(), "Expected type name.");
+    return std::nullopt;
   }
-  if (checkToken(TokenType::IDENTIFIER)) {
-    return resolveTokenLexeme(advanceToken());
+  if (matchToken(TokenType::ARRAY_SUFFIX)) {
+    base += "[]";
   }
-  reportError(peekToken(), "Expected type name.");
-  return std::nullopt;
+  return base;
 }
 
 ProgramPtr TDParser::parse() {
