@@ -2,6 +2,7 @@
 
 #include <exception>
 #include <format>
+#include <unordered_set>
 #include <variant>
 
 #include "Analyzer/DeclarationCollector.hpp"
@@ -70,6 +71,27 @@ void validateTypeName(SemanticContext &context, const std::string &typeName,
     context.report(line, column,
                    std::format("Unknown type '{}' {}", typeName, where));
   }
+}
+
+[[nodiscard]] std::optional<long long>
+intConstantValue(const zara::ast::Expr &expr) {
+  if (const auto *lit = std::get_if<zara::ast::LiteralExpr>(&expr.node)) {
+    if (lit->kind == zara::ast::LiteralKind::INT) {
+      try {
+        return std::stoll(lit->value);
+      } catch (const std::exception &) {
+        return std::nullopt;
+      }
+    }
+  }
+  if (const auto *unary = std::get_if<zara::ast::UnaryExpr>(&expr.node);
+      unary && unary->operatorType == zara::ast::OperatorType::SUBTRACT &&
+      unary->operand) {
+    if (const auto value = intConstantValue(*unary->operand)) {
+      return -*value;
+    }
+  }
+  return std::nullopt;
 }
 
 } // namespace
@@ -185,6 +207,29 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
     ClassInfo info;
     info.name = cls->name;
     info.baseClass = cls->baseClass;
+    // A parent class may not be extended through a circular chain.
+    std::unordered_set<std::string> visited{cls->name};
+    std::string ancestor = cls->baseClass.value_or("");
+    for (std::size_t steps = 0; !ancestor.empty() &&
+                                steps <= context_.classHierarchy().size();
+         ++steps) {
+      if (!visited.insert(ancestor).second) {
+        break;
+      }
+      const ClassInfo *parentInfo = context_.findClass(ancestor);
+      if (!parentInfo)
+        break;
+      for (const auto &field : cls->fields) {
+        if (parentInfo->members.contains(field.name)) {
+          context_.report(
+              field.line, field.column,
+              std::format("The variable name '{}' is being used in the parent "
+                          "class '{}'",
+                          field.name, ancestor));
+        }
+      }
+      ancestor = parentInfo->baseClass.value_or("");
+    }
     for (const auto &field : cls->fields) {
       validateTypeName(context_, field.typeName, field.line, field.column,
                        std::format("for field '{}' in class '{}'.", field.name,
@@ -270,18 +315,10 @@ void StatementAnalyzer::analyzeVarDecl(SemanticContext &context,
       context.recordArraySize(decl.name, list->elements.size());
     } else if (const auto *nw =
                    std::get_if<zara::ast::NewExpr>(&decl.initializer->node);
-               nw && nw->isArrayAllocation && nw->arraySize &&
-               std::holds_alternative<zara::ast::LiteralExpr>(
-                   nw->arraySize->node)) {
-      const auto &lit =
-          std::get<zara::ast::LiteralExpr>(nw->arraySize->node);
-      if (lit.kind == zara::ast::LiteralKind::INT) {
-        try {
-          const long long sz = std::stoll(lit.value);
-          if (sz >= 0) {
-            context.recordArraySize(decl.name, static_cast<size_t>(sz));
-          }
-        } catch (const std::exception &) {
+               nw && nw->isArrayAllocation && nw->arraySize) {
+      if (const auto sz = intConstantValue(*nw->arraySize)) {
+        if (*sz >= 0) {
+          context.recordArraySize(decl.name, static_cast<size_t>(*sz));
         }
       }
     }
@@ -371,9 +408,12 @@ void StatementAnalyzer::analyzeClassDecl(SemanticContext &context,
   // overriding does not trigger a duplicate-declaration error.
   const ClassInfo *info = context.findClass(decl.name);
   std::string parent = info && info->baseClass ? *info->baseClass : "";
+  std::unordered_set<std::string> visited{decl.name};
   for (std::size_t steps = 0; !parent.empty() &&
                                steps <= context.classHierarchy().size();
        ++steps) {
+    if (!visited.insert(parent).second)
+      break;
     const ClassInfo *parentInfo = context.findClass(parent);
     if (!parentInfo)
       break;
@@ -666,9 +706,16 @@ Type ExpressionAnalyzer::operator()(const zara::ast::AssignExpr &node) const {
   }
   if (!target.isUnknown() && !value.isUnknown() &&
       !context_.isAssignable(target, value)) {
-    context_.report(expr_.line, expr_.column,
-                    std::format("Cannot assign '{}' to target of type '{}'.",
-                                typeToString(value), typeToString(target)));
+    if (node.target &&
+        std::holds_alternative<zara::ast::IndexExpr>(node.target->node)) {
+      context_.report(expr_.line, expr_.column,
+                      std::format("Cannot assign '{}' to element of '{}' array.",
+                                  typeToString(value), typeToString(target)));
+    } else {
+      context_.report(expr_.line, expr_.column,
+                      std::format("Cannot assign '{}' to target of type '{}'.",
+                                  typeToString(value), typeToString(target)));
+    }
   }
   return target;
 }
@@ -803,25 +850,18 @@ Type ExpressionAnalyzer::operator()(const zara::ast::IndexExpr &node) const {
                     std::format("Array index must be 'int', got '{}'.",
                                 typeToString(idxType)));
   }
-  // Bounds checks are performed at initialization/analysis for constant
-  // indices on arrays with statically known sizes.
+  // Bounds checks are performed only against sizes known from initialization.
   if (node.array && node.index &&
       std::holds_alternative<zara::ast::IdentifierExpr>(node.array->node) &&
-      std::holds_alternative<zara::ast::LiteralExpr>(node.index->node) &&
       idxType.kind == TypeKind::Int) {
     const auto &id = std::get<zara::ast::IdentifierExpr>(node.array->node);
-    const auto &lit = std::get<zara::ast::LiteralExpr>(node.index->node);
-    if (lit.kind == zara::ast::LiteralKind::INT) {
-      if (const auto size = context_.arraySize(id.name)) {
-        try {
-          const long long idx = std::stoll(lit.value);
-          if (idx < 0 || static_cast<size_t>(idx) >= *size) {
-            context_.report(node.index->line, node.index->column,
-                            std::format("Array index {} is out of bounds for "
-                                        "size {}.",
-                                        idx, *size));
-          }
-        } catch (const std::exception &) {
+    if (const auto size = context_.arraySize(id.name)) {
+      if (const auto idx = intConstantValue(*node.index)) {
+        if (*idx < 0 || static_cast<size_t>(*idx) >= *size) {
+          context_.report(node.index->line, node.index->column,
+                          std::format("Array index {} is out of bounds for "
+                                      "size {}.",
+                                      *idx, *size));
         }
       }
     }
@@ -848,18 +888,10 @@ Type ExpressionAnalyzer::operator()(const zara::ast::NewExpr &node) const {
       context_.report(
           node.arraySize->line, node.arraySize->column,
           std::format("Array size must be 'int', got '{}'.", typeToString(sz)));
-    } else if (std::holds_alternative<zara::ast::LiteralExpr>(
-                   node.arraySize->node)) {
-      const auto &lit =
-          std::get<zara::ast::LiteralExpr>(node.arraySize->node);
-      if (lit.kind == zara::ast::LiteralKind::INT) {
-        try {
-          if (std::stoll(lit.value) < 0) {
-            context_.report(node.arraySize->line, node.arraySize->column,
-                            "Array size must be non-negative.");
-          }
-        } catch (const std::exception &) {
-        }
+    } else if (const auto sz = intConstantValue(*node.arraySize)) {
+      if (*sz < 0) {
+        context_.report(node.arraySize->line, node.arraySize->column,
+                        "Array size must be non-negative.");
       }
     }
     return Type::Array(node.typeName);
