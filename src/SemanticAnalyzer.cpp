@@ -64,8 +64,9 @@ Type typeFromName(std::string_view name) {
 namespace {
 
 void validateTypeName(SemanticContext &context, const std::string &typeName,
-                      size_t line, size_t column, std::string_view where) {
-  if (!context.isValidTypeName(typeName)) {
+                      size_t line, size_t column, std::string_view where,
+                      bool allowVoid = false) {
+  if (!context.isValidTypeName(typeName, allowVoid)) {
     context.report(line, column,
                    std::format("Unknown type '{}' {}", typeName, where));
   }
@@ -101,7 +102,8 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
       if (fn->returnType) {
         validateTypeName(context_, *fn->returnType, fn->line, fn->column,
                          std::format("for return type of function '{}'.",
-                                     fn->name));
+                                     fn->name),
+                         true);
       }
       for (const auto &p : fn->parameters) {
         validateTypeName(context_, p.typeName, p.line, p.column,
@@ -204,7 +206,8 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
                          method.column,
                          std::format("for return type of method '{}' in class "
                                      "'{}'.",
-                                     method.name, cls->name));
+                                     method.name, cls->name),
+                         true);
       }
       for (const auto &p : method.parameters) {
         validateTypeName(context_, p.typeName, p.line, p.column,

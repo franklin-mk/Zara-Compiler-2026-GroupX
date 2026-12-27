@@ -7,6 +7,7 @@
 %define api.token.constructor
 %define parse.error custom
 %locations
+%define parse.lac full
 %parse-param { ::BUParser& buParser }
 %lex-param { ::BUParser& buParser }
 
@@ -992,7 +993,25 @@ void parser::report_syntax_error(const context& ctx) const {
 
   enum { MAX_EXPECTED = 32 };
   symbol_kind_type expected[MAX_EXPECTED];
-  const int n = ctx.expected_tokens(expected, MAX_EXPECTED);
+  const int rawCount = ctx.expected_tokens(expected, MAX_EXPECTED);
+  // The postfix '[]' array-suffix token is an alternative to IDENTIFIER after
+  // a type name; normalize it so declaration diagnostics stay unchanged.
+  int n = 0;
+  for (int i = 0; i < rawCount; ++i) {
+    const symbol_kind_type kind =
+        (expected[i] == symbol_kind::S_ARRAY_SUFFIX)
+            ? symbol_kind::S_IDENTIFIER
+            : expected[i];
+    bool seen = false;
+    for (int j = 0; j < n; ++j) {
+      if (expected[j] == kind) {
+        seen = true;
+        break;
+      }
+    }
+    if (!seen)
+      expected[n++] = kind;
+  }
 
   auto expects = [&](symbol_kind_type kind) -> bool {
     for (int i = 0; i < n; ++i)
