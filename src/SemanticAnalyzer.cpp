@@ -67,6 +67,10 @@ void SemanticAnalyzer::analyze(const zara::ast::Program &program) {
 }
 
 void DeclarationCollector::collect(const zara::ast::Program &program) {
+  // Keep free functions and class shells first so forward references work.
+  std::vector<std::pair<const zara::ast::ClassDeclStmt *,
+                        std::pair<size_t, size_t>>>
+      classDecls;
   for (const auto &stmtPtr : program.statements) {
     if (!stmtPtr)
       continue;
@@ -100,8 +104,82 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
             stmtPtr->line, stmtPtr->column,
             std::format("Redeclaration of class '{}' in the same scope.",
                         cls->name));
+        continue;
+      }
+      ClassInfo info;
+      info.name = cls->name;
+      info.baseClass = cls->baseClass;
+      context_.registerClass(std::move(info));
+      classDecls.emplace_back(cls, std::make_pair(stmtPtr->line, stmtPtr->column));
+    }
+  }
+
+  // Validate inheritance and record each class's fields and methods.
+  for (const auto &[cls, location] : classDecls) {
+    const auto [line, column] = location;
+    if (cls->baseClass) {
+      const std::string &base = *cls->baseClass;
+      if (typeFromName(base).kind != TypeKind::Class) {
+        context_.report(line, column,
+                        std::format("Cannot inherit from built-in type '{}'.",
+                                    base));
+      } else if (!context_.findClass(base)) {
+        context_.report(line, column,
+                        std::format("Unknown parent class '{}'.", base));
+      } else {
+        std::string current = base;
+        bool circular = false;
+        for (std::size_t steps = 0; steps <= program.statements.size();
+             ++steps) {
+          if (current == cls->name) {
+            circular = true;
+            break;
+          }
+          const ClassInfo *parent = context_.findClass(current);
+          if (!parent || !parent->baseClass)
+            break;
+          current = *parent->baseClass;
+        }
+        if (circular) {
+          context_.report(line, column,
+                          std::format("Circular inheritance involving class '{}'.",
+                                      cls->name));
+        }
       }
     }
+
+    ClassInfo info;
+    info.name = cls->name;
+    info.baseClass = cls->baseClass;
+    for (const auto &field : cls->fields) {
+      SymbolInfo sym;
+      sym.name = field.name;
+      sym.type = typeFromName(field.typeName);
+      sym.line = field.line;
+      sym.column = field.column;
+      if (!info.members.emplace(field.name, sym).second) {
+        context_.report(field.line, field.column,
+                        std::format("Redeclaration of field '{}' in class '{}'.",
+                                    field.name, cls->name));
+      }
+    }
+    for (const auto &method : cls->methods) {
+      SymbolInfo sym;
+      sym.name = method.name;
+      sym.type =
+          method.returnType ? typeFromName(*method.returnType) : Type::Void();
+      sym.isFunction = true;
+      sym.line = method.line;
+      sym.column = method.column;
+      for (const auto &p : method.parameters)
+        sym.paramTypes.push_back(typeFromName(p.typeName));
+      if (!info.members.emplace(method.name, sym).second) {
+        context_.report(method.line, method.column,
+                        std::format("Redeclaration of method '{}' in class '{}'.",
+                                    method.name, cls->name));
+      }
+    }
+    context_.registerClass(std::move(info));
   }
 }
 
@@ -215,6 +293,25 @@ void StatementAnalyzer::analyzeClassDecl(SemanticContext &context,
   auto prevClassName = context.currentClassName();
   context.setInClassMethod(true);
   context.setCurrentClassName(decl.name);
+
+  // Make inherited fields available unqualified inside derived methods;
+  // methods themselves are resolved through the class hierarchy so that
+  // overriding does not trigger a duplicate-declaration error.
+  const ClassInfo *info = context.findClass(decl.name);
+  std::string parent = info && info->baseClass ? *info->baseClass : "";
+  for (std::size_t steps = 0; !parent.empty() &&
+                               steps <= context.classHierarchy().size();
+       ++steps) {
+    const ClassInfo *parentInfo = context.findClass(parent);
+    if (!parentInfo)
+      break;
+    for (const auto &[fieldName, fieldSym] : parentInfo->members) {
+      if (!fieldSym.isFunction && !context.lookupLocal(fieldName)) {
+        (void)context.declare(fieldSym);
+      }
+    }
+    parent = parentInfo->baseClass.value_or("");
+  }
 
   for (const auto &field : decl.fields) {
     analyzeVarDecl(context, field);
@@ -554,6 +651,42 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
       }
       return sym->type;
     }
+    if (const auto *mem =
+            std::get_if<zara::ast::MemberAccessExpr>(&node.callee->node)) {
+      Type objType =
+          mem->object ? analyzeExpr(context_, *mem->object) : Type::Unknown();
+      const SymbolInfo *method = nullptr;
+      if (objType.kind == TypeKind::Class) {
+        method = context_.resolveMethod(objType.className, mem->member);
+        if (!method) {
+          context_.report(expr_.line, expr_.column,
+                          std::format("Class '{}' has no method '{}'.",
+                                      objType.className, mem->member));
+        }
+      }
+      if (method && method->paramTypes.size() != node.arguments.size()) {
+        context_.report(expr_.line, expr_.column,
+                        std::format("Method '{}' expects {} argument(s), got {}.",
+                                    mem->member, method->paramTypes.size(),
+                                    node.arguments.size()));
+      }
+      const std::size_t count =
+          method ? std::min(method->paramTypes.size(), node.arguments.size())
+                 : node.arguments.size();
+      for (std::size_t i = 0; i < count; ++i) {
+        if (!node.arguments[i])
+          continue;
+        Type at = analyzeExpr(context_, *node.arguments[i]);
+        if (method && !context_.isAssignable(method->paramTypes[i], at)) {
+          context_.report(node.arguments[i]->line, node.arguments[i]->column,
+                          std::format("Argument {} of '{}' expects '{}', got '{}'.",
+                                      i + 1, mem->member,
+                                      typeToString(method->paramTypes[i]),
+                                      typeToString(at)));
+        }
+      }
+      return method ? method->type : Type::Unknown();
+    }
     (void)analyzeExpr(context_, *node.callee);
     for (const auto &arg : node.arguments) {
       if (arg)
@@ -566,8 +699,18 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
 
 Type ExpressionAnalyzer::operator()(
     const zara::ast::MemberAccessExpr &node) const {
-  if (node.object) {
-    (void)analyzeExpr(context_, *node.object);
+  Type objType =
+      node.object ? analyzeExpr(context_, *node.object) : Type::Unknown();
+  if (objType.kind == TypeKind::Class) {
+    if (const SymbolInfo *field =
+            context_.resolveField(objType.className, node.member)) {
+      return field->type;
+    }
+    if (!context_.resolveMethod(objType.className, node.member)) {
+      context_.report(expr_.line, expr_.column,
+                      std::format("Class '{}' has no member '{}'.",
+                                  objType.className, node.member));
+    }
   }
   return Type::Unknown();
 }
@@ -605,7 +748,13 @@ Type ExpressionAnalyzer::operator()(const zara::ast::NewExpr &node) const {
     }
     return Type::Array();
   }
-  return typeFromName(node.typeName);
+  const Type result = typeFromName(node.typeName);
+  if (result.kind == TypeKind::Class && !context_.findClass(result.className)) {
+    context_.report(expr_.line, expr_.column,
+                    std::format("Unknown class '{}' in object creation.",
+                                node.typeName));
+  }
+  return result;
 }
 
 Type ExpressionAnalyzer::operator()(

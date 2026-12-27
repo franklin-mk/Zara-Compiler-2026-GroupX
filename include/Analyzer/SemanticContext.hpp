@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -12,6 +13,14 @@
 #include "SymbolTable.hpp"
 
 namespace zara::semantic {
+
+// Class members (fields and methods) share SymbolInfo: methods set isFunction
+// and store their return type in `type` plus parameter types in `paramTypes`.
+struct ClassInfo {
+  std::string name;
+  std::optional<std::string> baseClass;
+  std::unordered_map<std::string, SymbolInfo> members;
+};
 
 class SemanticContext {
 public:
@@ -22,6 +31,8 @@ public:
     loopDepth_ = 0;
     inClassMethod_ = false;
     currentClassName_.clear();
+    classes_.clear();
+    classParents_.clear();
   }
 
   void pushScope() { symbols_.pushScope(); }
@@ -98,6 +109,52 @@ public:
     currentClassName_ = std::move(name);
   }
 
+  void registerClass(ClassInfo info) {
+    if (info.baseClass) {
+      classParents_[info.name] = *info.baseClass;
+    } else {
+      classParents_.erase(info.name);
+    }
+    classes_[info.name] = std::move(info);
+  }
+
+  [[nodiscard]] const ClassInfo *findClass(const std::string &name) const {
+    const auto it = classes_.find(name);
+    return it == classes_.end() ? nullptr : &it->second;
+  }
+
+  // Parent links consumed by TACInterpreter for inherited/overridden dispatch.
+  [[nodiscard]] const std::unordered_map<std::string, std::string> &
+  classHierarchy() const noexcept {
+    return classParents_;
+  }
+
+  [[nodiscard]] bool isSubclass(const std::string &derived,
+                                const std::string &base) const {
+    std::string current = derived;
+    for (std::size_t steps = 0; steps <= classes_.size(); ++steps) {
+      if (current == base) {
+        return true;
+      }
+      const auto it = classParents_.find(current);
+      if (it == classParents_.end()) {
+        return false;
+      }
+      current = it->second;
+    }
+    return false;
+  }
+
+  [[nodiscard]] const SymbolInfo *
+  resolveField(const std::string &className, const std::string &fieldName) const {
+    return resolveMember(className, fieldName, false);
+  }
+
+  [[nodiscard]] const SymbolInfo *resolveMethod(const std::string &className,
+                                                const std::string &methodName) const {
+    return resolveMember(className, methodName, true);
+  }
+
   [[nodiscard]] bool sameType(const Type &a, const Type &b) const {
     if (a.kind != b.kind)
       return false;
@@ -116,6 +173,12 @@ public:
     if (sameType(target, source))
       return true;
 
+    // A derived object is assignable to a base class variable.
+    if (target.kind == TypeKind::Class && source.kind == TypeKind::Class &&
+        isSubclass(source.className, target.className)) {
+      return true;
+    }
+
     // Numeric widening: int -> float.
     if (target.kind == TypeKind::Float && source.kind == TypeKind::Int)
       return true;
@@ -131,12 +194,38 @@ public:
   }
 
 private:
+  // Walks the single-inheritance chain; `wantFunction` distinguishes methods
+  // from fields sharing the same member name.
+  [[nodiscard]] const SymbolInfo *resolveMember(const std::string &className,
+                                                const std::string &name,
+                                                bool wantFunction) const {
+    std::string current = className;
+    for (std::size_t steps = 0; steps <= classes_.size(); ++steps) {
+      const ClassInfo *info = findClass(current);
+      if (!info) {
+        return nullptr;
+      }
+      if (const auto it = info->members.find(name); it != info->members.end()) {
+        if (it->second.isFunction == wantFunction) {
+          return &it->second;
+        }
+      }
+      if (!info->baseClass) {
+        return nullptr;
+      }
+      current = *info->baseClass;
+    }
+    return nullptr;
+  }
+
   SymbolTable symbols_;
   std::vector<SemanticError> errors_;
   std::optional<Type> currentReturnType_;
   int loopDepth_{0};
   bool inClassMethod_{false};
   std::string currentClassName_;
+  std::unordered_map<std::string, ClassInfo> classes_;
+  std::unordered_map<std::string, std::string> classParents_;
 };
 
 } // namespace zara::semantic

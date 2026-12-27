@@ -1,0 +1,52 @@
+// Week 9 demo: class hierarchies, inheritance, object creation, and method calls.
+
+class Shape {
+  float area;
+
+  function init(float initialArea) {
+    this.area = initialArea;
+  }
+
+  function float getArea() {
+    return this.area;
+  }
+
+  function int tag() {
+    return 1;
+  }
+}
+
+class Rectangle extends Shape {
+  float width;
+  float height;
+
+  function initRect(float w, float h) {
+    this.width = w;
+    this.height = h;
+    this.area = w * h; // inherited field
+  }
+
+  function int tag() {
+    return 2; // overrides Shape.tag
+  }
+
+  function float scaledArea(int factor) {
+    return this.getArea() * factor; // inherited method + inherited field
+  }
+}
+
+Shape base = new Shape(5.0);
+Rectangle rect = new Rectangle();
+rect.initRect(4.0, 3.0);
+
+float baseArea = base.getArea();
+float inheritedArea = rect.getArea();
+float scaled = rect.scaledArea(2);
+int tags = base.tag() + rect.tag();
+
+rect.width = 6.0;
+float storedWidth = rect.width;
+
+Shape asShape = rect;
+float viaBaseRef = asShape.getArea();
+int overriddenTag = asShape.tag();
