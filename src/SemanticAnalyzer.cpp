@@ -563,6 +563,11 @@ void StatementAnalyzer::analyzeVarDecl(SemanticContext &context,
   Type declaredType = typeFromName(decl.typeName);
   if (decl.initializer) {
     Type initType = ExpressionAnalyzer::analyzeExpr(context, *decl.initializer);
+    if (declaredType.kind == TypeKind::Array &&
+        declaredType.elementTypeName.empty() &&
+        initType.kind == TypeKind::Array && !initType.elementTypeName.empty()) {
+      declaredType.elementTypeName = initType.elementTypeName;
+    }
     if (!context.isAssignable(declaredType, initType)) {
       context.report(
           decl.line, decl.column,
