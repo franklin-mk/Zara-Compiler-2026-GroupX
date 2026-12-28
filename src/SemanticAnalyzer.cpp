@@ -1274,7 +1274,7 @@ Type ExpressionAnalyzer::operator()(const zara::ast::NewExpr &node) const {
                         std::format("{} expects 0 argument(s), got {}.", label,
                                     argTypes.size()));
       }
-    } else {
+    } else if (!argTypes.empty()) {
       (void)selectOverloadOrReport(context_, expr_.line, expr_.column, label,
                                    "'" + node.typeName + ".init'", ctors,
                                    node.arguments, argTypes);
