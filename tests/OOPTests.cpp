@@ -1117,3 +1117,270 @@ TEST(OOPTests,
   EXPECT_EQ(after.getInt("result"), 10)
       << "Optimizer removed 'result = call ...' as a dead assignment";
 }
+
+// ============================================================================
+// Extremes: stacks/arrays of custom classes, nested composition, deep chains
+// ============================================================================
+
+TEST(OOPTests, StackAcceptsCustomClassObjectsWithExactLifoBehavior) {
+  constexpr std::string_view source = R"(
+    class Point {
+      int x;
+      function void setX(int v) { this.x = v; }
+      function int getX() { return this.x; }
+    }
+    stack s = new stack();
+    Point a = new Point();
+    a.setX(1);
+    Point b = new Point();
+    b.setX(2);
+    s.push(a);
+    s.push(b);
+    int sizeBefore = s.size();
+    Point top = s.top();
+    int topVal = top.getX();
+    Point popped = s.pop();
+    int poppedVal = popped.getX();
+    int sizeAfter = s.size();
+    Point remaining = s.pop();
+    int remainingVal = remaining.getX();
+    int sizeFinal = s.size();
+  )";
+  for (const auto parser :
+       {zara_test::ParserKind::TopDown, zara_test::ParserKind::BottomUp}) {
+    auto result = analyzeWith(source, parser);
+    ASSERT_FALSE(result.analyzer.hasErrors())
+        << testing::PrintToString(errorMessages(result));
+    const auto vm = execute(translate(*result.program), result.analyzer);
+    EXPECT_EQ(vm.getInt("sizeBefore"), 2);
+    EXPECT_EQ(vm.getInt("topVal"), 2);
+    EXPECT_EQ(vm.getInt("poppedVal"), 2);
+    EXPECT_EQ(vm.getInt("sizeAfter"), 1);
+    EXPECT_EQ(vm.getInt("remainingVal"), 1);
+    EXPECT_EQ(vm.getInt("sizeFinal"), 0);
+  }
+}
+
+TEST(OOPTests, StackOfCustomObjectsPreservesObjectIdentityOnPop) {
+  constexpr std::string_view source = R"(
+    class Point {
+      int x;
+      function void setX(int v) { this.x = v; }
+      function int getX() { return this.x; }
+    }
+    stack s = new stack();
+    Point p = new Point();
+    p.setX(5);
+    s.push(p);
+    Point q = s.pop();
+    q.setX(9);
+    int viaOriginal = p.getX();
+    int viaPopped = q.getX();
+  )";
+  auto result = analyzeWith(source, zara_test::ParserKind::BottomUp);
+  ASSERT_FALSE(result.analyzer.hasErrors())
+      << testing::PrintToString(errorMessages(result));
+  const auto vm = execute(translate(*result.program), result.analyzer);
+  EXPECT_EQ(vm.getInt("viaOriginal"), 9);
+  EXPECT_EQ(vm.getInt("viaPopped"), 9);
+}
+
+TEST(OOPTests, ArrayOfCustomClassesSupportsIndexingMutationAndIdentity) {
+  constexpr std::string_view source = R"(
+    class Point {
+      int x;
+      function void setX(int v) { this.x = v; }
+      function int getX() { return this.x; }
+    }
+    array pts = new Point[2];
+    Point p0 = new Point();
+    p0.setX(1);
+    Point p1 = new Point();
+    p1.setX(2);
+    pts[0] = p0;
+    pts[1] = p1;
+    int first = pts[0].getX();
+    int second = pts[1].getX();
+    pts[0].setX(7);
+    int viaArray = pts[0].getX();
+    int viaOriginal = p0.getX();
+    Point alias = pts[1];
+    alias.setX(9);
+    int viaAlias = pts[1].getX();
+  )";
+  for (const auto parser :
+       {zara_test::ParserKind::TopDown, zara_test::ParserKind::BottomUp}) {
+    auto result = analyzeWith(source, parser);
+    ASSERT_FALSE(result.analyzer.hasErrors())
+        << testing::PrintToString(errorMessages(result));
+    const auto vm = execute(translate(*result.program), result.analyzer);
+    EXPECT_EQ(vm.getInt("first"), 1);
+    EXPECT_EQ(vm.getInt("second"), 2);
+    EXPECT_EQ(vm.getInt("viaArray"), 7);
+    EXPECT_EQ(vm.getInt("viaOriginal"), 7);
+    EXPECT_EQ(vm.getInt("viaAlias"), 9);
+  }
+}
+
+TEST(OOPTests, ArrayInitializerListOfCustomObjectsPreservesIdentity) {
+  constexpr std::string_view source = R"(
+    class Point {
+      int x;
+      function void setX(int v) { this.x = v; }
+      function int getX() { return this.x; }
+    }
+    Point p0 = new Point();
+    p0.setX(3);
+    Point p1 = new Point();
+    p1.setX(4);
+    array pts = {p0, p1};
+    int a = pts[0].getX();
+    int b = pts[1].getX();
+    pts[1].setX(9);
+    int viaOriginal = p1.getX();
+  )";
+  auto result = analyzeWith(source, zara_test::ParserKind::BottomUp);
+  ASSERT_FALSE(result.analyzer.hasErrors())
+      << testing::PrintToString(errorMessages(result));
+  const auto vm = execute(translate(*result.program), result.analyzer);
+  EXPECT_EQ(vm.getInt("a"), 3);
+  EXPECT_EQ(vm.getInt("b"), 4);
+  EXPECT_EQ(vm.getInt("viaOriginal"), 9);
+}
+
+TEST(OOPTests, NestedClassCompositionExactBehavior) {
+  constexpr std::string_view source = R"(
+    class Inner {
+      int value;
+      function void set(int v) { this.value = v; }
+      function int get() { return this.value; }
+    }
+    class Outer {
+      Inner inner;
+      function void initInner() {
+        this.inner = new Inner();
+        this.inner.set(42);
+      }
+      function int read() { return this.inner.get(); }
+    }
+    Outer o = new Outer();
+    o.initInner();
+    int result = o.read();
+    o.inner.set(7);
+    int after = o.inner.get();
+  )";
+  for (const auto parser :
+       {zara_test::ParserKind::TopDown, zara_test::ParserKind::BottomUp}) {
+    auto result = analyzeWith(source, parser);
+    ASSERT_FALSE(result.analyzer.hasErrors())
+        << testing::PrintToString(errorMessages(result));
+    const auto vm = execute(translate(*result.program), result.analyzer);
+    EXPECT_EQ(vm.getInt("result"), 42);
+    EXPECT_EQ(vm.getInt("after"), 7);
+  }
+}
+
+TEST(OOPTests, DeepInheritanceChainDispatchesMostDerivedMethod) {
+  constexpr std::string_view source = R"(
+    class A {
+      int v;
+      function init(int x) { this.v = x; }
+      function int tag() { return 1; }
+      function int get() { return this.v; }
+    }
+    class B extends A {
+      function int tag() { return 2; }
+    }
+    class C extends B {
+      function int tag() { return 3; }
+    }
+    class D extends C {
+      function int tag() { return 4; }
+    }
+    A ref = new D(5);
+    B mid = new D(6);
+    int rootTag = ref.tag();
+    int midTag = mid.tag();
+    int rootVal = ref.get();
+    int midVal = mid.get();
+  )";
+  for (const auto parser :
+       {zara_test::ParserKind::TopDown, zara_test::ParserKind::BottomUp}) {
+    auto result = analyzeWith(source, parser);
+    ASSERT_FALSE(result.analyzer.hasErrors())
+        << testing::PrintToString(errorMessages(result));
+    const auto vm = execute(translate(*result.program), result.analyzer);
+    EXPECT_EQ(vm.getInt("rootTag"), 4);
+    EXPECT_EQ(vm.getInt("midTag"), 4);
+    EXPECT_EQ(vm.getInt("rootVal"), 5);
+    EXPECT_EQ(vm.getInt("midVal"), 6);
+  }
+}
+
+TEST(OOPTests, StackInitializerListOfCustomObjectsExactBehavior) {
+  constexpr std::string_view source = R"(
+    class Point {
+      int x;
+      function void setX(int v) { this.x = v; }
+      function int getX() { return this.x; }
+    }
+    Point a = new Point();
+    a.setX(10);
+    Point b = new Point();
+    b.setX(20);
+    stack s = {a, b};
+    int size = s.size();
+    Point top = s.top();
+    int topVal = top.getX();
+    Point popped = s.pop();
+    int poppedVal = popped.getX();
+    int sizeAfter = s.size();
+  )";
+  auto result = analyzeWith(source, zara_test::ParserKind::BottomUp);
+  ASSERT_FALSE(result.analyzer.hasErrors())
+      << testing::PrintToString(errorMessages(result));
+  const auto vm = execute(translate(*result.program), result.analyzer);
+  EXPECT_EQ(vm.getInt("size"), 2);
+  EXPECT_EQ(vm.getInt("topVal"), 20);
+  EXPECT_EQ(vm.getInt("poppedVal"), 20);
+  EXPECT_EQ(vm.getInt("sizeAfter"), 1);
+}
+
+// ============================================================================
+// Exposed gaps / oversights for extreme cases
+// ============================================================================
+
+TEST(OOPTests, ExposesGapDynamicArrayOfClassTypeDefaultsToZeroNotObjects) {
+  constexpr std::string_view source = R"(
+    class Point { int x; function int getX() { return this.x; } }
+    array pts = new Point[1];
+    int v = pts[0].getX();
+  )";
+  auto result = analyzeWith(source, zara_test::ParserKind::BottomUp);
+  ASSERT_FALSE(result.analyzer.hasErrors())
+      << testing::PrintToString(errorMessages(result));
+  try {
+    (void)execute(translate(*result.program), result.analyzer);
+    FAIL() << "Expected runtime failure when default int 0 is used as object";
+  } catch (const std::exception &) {
+    SUCCEED();
+  }
+}
+
+TEST(OOPTests, ExposesGapUninitializedNestedObjectFieldDefaultsToZeroNotObject) {
+  constexpr std::string_view source = R"(
+    class Inner { int value; function int get() { return this.value; } }
+    class Outer { Inner inner; function int read() { return this.inner.get(); } }
+    Outer o = new Outer();
+    int r = o.read();
+  )";
+  auto result = analyzeWith(source, zara_test::ParserKind::BottomUp);
+  ASSERT_FALSE(result.analyzer.hasErrors())
+      << testing::PrintToString(errorMessages(result));
+  try {
+    (void)execute(translate(*result.program), result.analyzer);
+    FAIL() << "Expected runtime failure when uninitialized nested field is 0";
+  } catch (const std::exception &) {
+    SUCCEED();
+  }
+}
