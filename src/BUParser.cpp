@@ -24,7 +24,8 @@ constexpr Token kEndOfFileSentinel{
   return std::holds_alternative<IdentifierExpr>(expression->node) ||
          std::holds_alternative<MemberAccessExpr>(expression->node) ||
          std::holds_alternative<IndexExpr>(expression->node) ||
-         std::holds_alternative<CallExpr>(expression->node);
+         std::holds_alternative<CallExpr>(expression->node) ||
+         std::holds_alternative<SuperExpr>(expression->node);
 }
 
 [[nodiscard]] std::string_view typeKeywordToString(TokenType tokenType) {
