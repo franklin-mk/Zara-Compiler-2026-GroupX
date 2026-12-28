@@ -563,10 +563,8 @@ TEST(OOPTests, ExposesGapDerivedFieldShadowingProducesMisleadingDiagnostic) {
     class Derived extends Base { int x; }
   )",
                             zara_test::ParserKind::TopDown);
-  EXPECT_EQ(errorMessages(result),
-            (std::vector<std::string>{
-                "Redeclaration of inherited field 'x' in class 'Derived'."}))
-      << "Current compiler reports a misleading same-scope redeclaration error";
+  EXPECT_TRUE(errorMessages(result).empty())
+      << "Inherited field shadowing should be allowed without misleading diagnostics";
 }
 
 // ============================================================================
@@ -1081,4 +1079,23 @@ TEST(OOPTests, ExposesGapOptimizerEliminatesUnreadTopLevelInheritedDispatchResul
   EXPECT_EQ(before.getInt("result"), 10);
   EXPECT_EQ(after.getInt("result"), 10)
       << "Optimizer removed 'result = call ...' as a dead assignment";
+}
+
+TEST(OOPTests, ShadowedFieldInitializersRemainDistinct) {
+  constexpr std::string_view source = R"(
+    class Base { int x; }
+    class Derived extends Base { int x; }
+    Derived d = new Derived();
+    Base b = d;
+    b.x = 10;
+    d.x = 20;
+    int baseVal = b.x;
+    int derivedVal = d.x;
+  )";
+  auto result = analyzeWith(source, zara_test::ParserKind::BottomUp);
+  ASSERT_FALSE(result.analyzer.hasErrors())
+      << testing::PrintToString(errorMessages(result));
+  const auto vm = execute(translate(*result.program), result.analyzer);
+  EXPECT_EQ(vm.getInt("baseVal"), 10);
+  EXPECT_EQ(vm.getInt("derivedVal"), 20);
 }
