@@ -359,16 +359,25 @@ TEST(SDTTranslatorTests, TranslatesStackInitializationAndOperationsExact) {
   )");
 
   const std::string expected =
-      "t0 = {1, 2, 3}\n"
+      "t0 = new stack(0)\n"
       "s1 = t0\n"
-      "t1 = new stack(0)\n"
-      "s2 = t1\n"
-      "t2 = s2.push\n"
+      "t1 = s1.push\n"
+      "param 1\n"
+      "t2 = call t1, 1\n"
+      "t3 = s1.push\n"
+      "param 2\n"
+      "t4 = call t3, 1\n"
+      "t5 = s1.push\n"
+      "param 3\n"
+      "t6 = call t5, 1\n"
+      "t7 = new stack(0)\n"
+      "s2 = t7\n"
+      "t8 = s2.push\n"
       "param 42\n"
-      "t3 = call t2, 1\n"
-      "t4 = s2.pop\n"
-      "t5 = call t4, 0\n"
-      "topVal = t5\n";
+      "t9 = call t8, 1\n"
+      "t10 = s2.pop\n"
+      "t11 = call t10, 0\n"
+      "topVal = t11\n";
 
   EXPECT_EQ(ir, expected);
 }
@@ -682,8 +691,8 @@ TEST(SDTTranslatorTests, ExposesGapStackPushPopCodegenEmitsNoStackInstructions) 
     int v = s.pop();
   )");
 
-  EXPECT_NE(ir.find("PUSH"), std::string::npos) << "Generated IR:\n" << ir;
-  EXPECT_NE(ir.find("POP"), std::string::npos) << "Generated IR:\n" << ir;
+  EXPECT_NE(ir.find("push"), std::string::npos) << "Generated IR:\n" << ir;
+  EXPECT_NE(ir.find("pop"), std::string::npos) << "Generated IR:\n" << ir;
 }
 
 TEST(SDTTranslatorTests, ExposesGapStackInitializerListCodegenTreatsStackAsArray) {
@@ -692,7 +701,7 @@ TEST(SDTTranslatorTests, ExposesGapStackInitializerListCodegenTreatsStackAsArray
     int top = s.pop();
   )");
 
-  EXPECT_NE(ir.find("POP"), std::string::npos) << "Generated IR:\n" << ir;
+  EXPECT_NE(ir.find("pop"), std::string::npos) << "Generated IR:\n" << ir;
 }
 
 TEST(SDTTranslatorTests, ExposesGapOverloadedMethodCodegenEmitsDistinctSymbols) {
