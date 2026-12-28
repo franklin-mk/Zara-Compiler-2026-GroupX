@@ -207,6 +207,10 @@ SynthesizedAttr SDTTranslator::translateExpr(const zara::ast::Expr &expr) {
           out.place = "this";
           out.type = zara::semantic::Type::Unknown();
           return out;
+        } else if constexpr (std::is_same_v<T, zara::ast::SuperExpr>) {
+          out.place = "this";
+          out.type = zara::semantic::Type::Unknown();
+          return out;
         } else if constexpr (std::is_same_v<T, zara::ast::UnaryExpr>) {
           auto operand = translateExpr(*node.operand);
           out.place = newTemp();

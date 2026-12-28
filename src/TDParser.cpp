@@ -945,6 +945,11 @@ ExprPtr TDParser::parsePrimary() {
     return makeExpression<ThisExpr>(thisToken.line, thisToken.column);
   }
 
+  if (matchToken(TokenType::SUPERKW)) {
+    const Token &superToken = previousToken();
+    return makeExpression<SuperExpr>(superToken.line, superToken.column);
+  }
+
   if (matchToken(TokenType::LEFTPAREN)) {
     ExprPtr innerExpression = parseExpression();
     if (!innerExpression) {

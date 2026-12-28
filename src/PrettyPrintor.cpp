@@ -200,6 +200,11 @@ private:
                                std::format("This [{}:{}]", line, column));
     }
 
+    void operator()(const SuperExpr &) const {
+      formatter.appendNodeLine(indentPrefix, isLastChild,
+                               std::format("Super [{}:{}]", line, column));
+    }
+
     void operator()(const UnaryExpr &unaryExpr) const {
       formatter.appendNodeLine(
           indentPrefix, isLastChild,

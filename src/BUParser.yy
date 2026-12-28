@@ -502,6 +502,9 @@ statement_primary:
   | THIS {
       $$ = makeExpression<ThisExpr>(buLine(@1), buColumn(@1));
     }
+  | SUPERKW {
+      $$ = makeExpression<SuperExpr>(buLine(@1), buColumn(@1));
+    }
   | LEFTPAREN expression RIGHTPAREN {
       $$ = std::move($2);
     }
@@ -811,6 +814,9 @@ primary:
   | THIS {
       $$ = makeExpression<ThisExpr>(buLine(@1), buColumn(@1));
     }
+  | SUPERKW {
+      $$ = makeExpression<SuperExpr>(buLine(@1), buColumn(@1));
+    }
   | LEFTPAREN expression RIGHTPAREN {
       $$ = std::move($2);
     }
@@ -1030,6 +1036,7 @@ void parser::report_syntax_error(const context& ctx) const {
     case symbol_kind::S_IDENTIFIER:
     case symbol_kind::S_NEW:
     case symbol_kind::S_THIS:
+    case symbol_kind::S_SUPERKW:
     case symbol_kind::S_SUBTRACTION:
     case symbol_kind::S_ADDITION:
     case symbol_kind::S_LEFTPAREN:
@@ -1296,7 +1303,18 @@ void parser::report_syntax_error(const context& ctx) const {
 
   // --- Two expected tokens: '(' or '[' after new ---
   if (n == 2 && expects(symbol_kind::S_LEFTPAREN) && expects(symbol_kind::S_LEFTBRACKET)) {
-    report("Expected '(' or '[' after type name in 'new' expression.");
+    // TDParser consumes a postfix '[]' as part of the type name before checking
+    // for '(' or '['; align the reported location with the following token.
+    size_t errorLine = line;
+    size_t errorColumn = column;
+    if (lookahead == symbol_kind::S_ARRAY_SUFFIX &&
+        lookaheadIdx + 1 < buParser.tokenCount()) {
+      const auto &nextToken = buParser.tokenAt(lookaheadIdx + 1);
+      errorLine = static_cast<size_t>(nextToken.line);
+      errorColumn = static_cast<size_t>(nextToken.column);
+    }
+    buParser.reportError(errorLine, errorColumn,
+                         "Expected '(' or '[' after type name in 'new' expression.");
     return;
   }
 

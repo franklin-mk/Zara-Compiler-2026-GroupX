@@ -105,6 +105,8 @@ struct IdentifierExpr {
 
 struct ThisExpr {};
 
+struct SuperExpr {};
+
 struct UnaryExpr {
   OperatorType operatorType;
   ExprPtr operand;
@@ -148,9 +150,9 @@ struct InitializerListExpr {
 };
 
 using ExprVariant =
-    std::variant<LiteralExpr, IdentifierExpr, ThisExpr, UnaryExpr, BinaryExpr,
-                 AssignExpr, CallExpr, MemberAccessExpr, IndexExpr, NewExpr,
-                 InitializerListExpr>;
+    std::variant<LiteralExpr, IdentifierExpr, ThisExpr, SuperExpr, UnaryExpr,
+                 BinaryExpr, AssignExpr, CallExpr, MemberAccessExpr, IndexExpr,
+                 NewExpr, InitializerListExpr>;
 
 struct Expr {
   size_t line{1};

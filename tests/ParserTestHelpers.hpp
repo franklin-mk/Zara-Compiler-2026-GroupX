@@ -151,6 +151,10 @@ struct ExprSExprVisitor {
     return "this";
   }
 
+  [[nodiscard]] std::string operator()(const zara::ast::SuperExpr &) const {
+    return "super";
+  }
+
   [[nodiscard]] std::string
   operator()(const zara::ast::UnaryExpr &unaryExpr) const {
     return "(" +

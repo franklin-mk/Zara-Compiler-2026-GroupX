@@ -31,7 +31,8 @@ public:
                            const zara::ast::BlockStmt &block,
                            bool createScope = true);
   static void analyzeVarDecl(SemanticContext &context,
-                             const zara::ast::VarDeclStmt &decl);
+                             const zara::ast::VarDeclStmt &decl,
+                             bool validateType = true);
   static void analyzeFunctionDecl(SemanticContext &context,
                                   const zara::ast::FunctionDeclStmt &decl,
                                   bool isMethod = false);

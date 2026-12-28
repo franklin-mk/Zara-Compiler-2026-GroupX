@@ -1,11 +1,13 @@
 #ifndef SEMANTIC_CONTEXT_HPP
 #define SEMANTIC_CONTEXT_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -20,7 +22,9 @@ namespace zara::semantic {
 struct ClassInfo {
   std::string name;
   std::optional<std::string> baseClass;
+  // Fields are unique per class; methods may be overloaded by signature.
   std::unordered_map<std::string, SymbolInfo> members;
+  std::unordered_map<std::string, std::vector<SymbolInfo>> methods;
 };
 
 class SemanticContext {
@@ -35,6 +39,8 @@ public:
     classes_.clear();
     classParents_.clear();
     arraySizes_.clear();
+    stackSizes_.clear();
+    functions_.clear();
   }
 
   void pushScope() { symbols_.pushScope(); }
@@ -147,6 +153,29 @@ public:
     return false;
   }
 
+  // Free functions may be overloaded by parameter count and types.
+  void registerFunction(const SymbolInfo &symbol) {
+    auto &overloads = functions_[symbol.name];
+    for (auto &existing : overloads) {
+      if (sameSignature(existing, symbol)) {
+        existing = symbol;
+        return;
+      }
+    }
+    overloads.push_back(symbol);
+  }
+
+  [[nodiscard]] std::vector<const SymbolInfo *>
+  resolveFunctions(const std::string &name) const {
+    std::vector<const SymbolInfo *> out;
+    if (const auto it = functions_.find(name); it != functions_.end()) {
+      for (const auto &sym : it->second) {
+        out.push_back(&sym);
+      }
+    }
+    return out;
+  }
+
   [[nodiscard]] const SymbolInfo *
   resolveField(const std::string &className, const std::string &fieldName) const {
     return resolveMember(className, fieldName, false);
@@ -154,7 +183,113 @@ public:
 
   [[nodiscard]] const SymbolInfo *resolveMethod(const std::string &className,
                                                 const std::string &methodName) const {
-    return resolveMember(className, methodName, true);
+    const auto overloads = resolveMethodOverloads(className, methodName);
+    return overloads.empty() ? nullptr : overloads.front();
+  }
+
+  [[nodiscard]] std::vector<const SymbolInfo *>
+  resolveMethodOverloads(const std::string &className,
+                         const std::string &methodName) const {
+    std::vector<const SymbolInfo *> overloads;
+    std::unordered_set<std::string> visited;
+    std::string current = className;
+    for (std::size_t steps = 0; steps <= classes_.size(); ++steps) {
+      if (!visited.insert(current).second) {
+        break;
+      }
+      const ClassInfo *info = findClass(current);
+      if (!info) {
+        break;
+      }
+      if (const auto it = info->methods.find(methodName);
+          it != info->methods.end()) {
+        for (const auto &sym : it->second) {
+          bool hidden = false;
+          for (const auto *existing : overloads) {
+            if (sameSignature(*existing, sym)) {
+              hidden = true;
+              break;
+            }
+          }
+          if (!hidden) {
+            overloads.push_back(&sym);
+          }
+        }
+      }
+      if (!info->baseClass) {
+        break;
+      }
+      current = *info->baseClass;
+    }
+    return overloads;
+  }
+
+  [[nodiscard]] static bool sameSignature(const SymbolInfo &a,
+                                          const SymbolInfo &b) {
+    return a.paramTypes.size() == b.paramTypes.size() &&
+           std::equal(a.paramTypes.begin(), a.paramTypes.end(),
+                      b.paramTypes.begin(),
+                      [](const Type &x, const Type &y) {
+                        return x.kind == y.kind && x.className == y.className &&
+                               x.elementTypeName == y.elementTypeName;
+                      });
+  }
+
+  // Cost of converting `arg` to `param`: -1 means incompatible; smaller is
+  // stricter (exact match beats subclass/widening conversions).
+  [[nodiscard]] int conversionCost(const Type &param, const Type &arg) const {
+    if (param.isUnknown() || arg.isUnknown()) {
+      return 0;
+    }
+    if (sameType(param, arg)) {
+      return 0;
+    }
+    if (param.kind == TypeKind::Class && arg.kind == TypeKind::Class &&
+        isSubclass(arg.className, param.className)) {
+      return 1;
+    }
+    if (param.kind == TypeKind::Float && arg.kind == TypeKind::Int) {
+      return 2;
+    }
+    if (param.kind == arg.kind &&
+        (param.kind == TypeKind::Array || param.kind == TypeKind::Stack)) {
+      if (arg.elementTypeName.empty() || param.elementTypeName.empty()) {
+        return 1;
+      }
+      const int elemCost =
+          conversionCost(typeFromName(param.elementTypeName),
+                         typeFromName(arg.elementTypeName));
+      return elemCost < 0 ? -1 : elemCost + 1;
+    }
+    return -1;
+  }
+
+  [[nodiscard]] const SymbolInfo *
+  selectOverload(const std::vector<const SymbolInfo *> &candidates,
+                 const std::vector<Type> &argTypes) const {
+    const SymbolInfo *best = nullptr;
+    int bestCost = -1;
+    for (const auto *candidate : candidates) {
+      if (candidate->paramTypes.size() != argTypes.size()) {
+        continue;
+      }
+      int cost = 0;
+      bool viable = true;
+      for (std::size_t i = 0; i < argTypes.size(); ++i) {
+        const int argCost =
+            conversionCost(candidate->paramTypes[i], argTypes[i]);
+        if (argCost < 0 || !isAssignable(candidate->paramTypes[i], argTypes[i])) {
+          viable = false;
+          break;
+        }
+        cost += argCost;
+      }
+      if (viable && (!best || cost < bestCost)) {
+        best = candidate;
+        bestCost = cost;
+      }
+    }
+    return best;
   }
 
   [[nodiscard]] bool sameType(const Type &a, const Type &b) const {
@@ -199,6 +334,27 @@ public:
     return std::nullopt;
   }
 
+  void recordStackSize(const std::string &name, std::size_t size) {
+    stackSizes_[name] = size;
+  }
+
+  [[nodiscard]] std::optional<std::size_t>
+  stackSize(const std::string &name) const {
+    if (const auto it = stackSizes_.find(name); it != stackSizes_.end()) {
+      return it->second;
+    }
+    return std::nullopt;
+  }
+
+  void adjustStackSize(const std::string &name, int delta) {
+    auto &size = stackSizes_[name];
+    if (delta < 0 && static_cast<int>(size) >= -delta) {
+      size -= static_cast<std::size_t>(-delta);
+    } else if (delta > 0) {
+      size += static_cast<std::size_t>(delta);
+    }
+  }
+
   [[nodiscard]] bool isAssignable(const Type &target,
                                   const Type &source) const {
     if (target.isUnknown() || source.isUnknown())
@@ -241,16 +397,24 @@ private:
   [[nodiscard]] const SymbolInfo *resolveMember(const std::string &className,
                                                 const std::string &name,
                                                 bool wantFunction) const {
+    std::unordered_set<std::string> visited;
     std::string current = className;
     for (std::size_t steps = 0; steps <= classes_.size(); ++steps) {
+      if (!visited.insert(current).second) {
+        return nullptr;
+      }
       const ClassInfo *info = findClass(current);
       if (!info) {
         return nullptr;
       }
-      if (const auto it = info->members.find(name); it != info->members.end()) {
-        if (it->second.isFunction == wantFunction) {
-          return &it->second;
+      if (wantFunction) {
+        if (const auto it = info->methods.find(name);
+            it != info->methods.end() && !it->second.empty()) {
+          return &it->second.front();
         }
+      } else if (const auto it = info->members.find(name);
+                 it != info->members.end()) {
+        return &it->second;
       }
       if (!info->baseClass) {
         return nullptr;
@@ -269,6 +433,8 @@ private:
   std::unordered_map<std::string, ClassInfo> classes_;
   std::unordered_map<std::string, std::string> classParents_;
   std::unordered_map<std::string, std::size_t> arraySizes_;
+  std::unordered_map<std::string, std::size_t> stackSizes_;
+  std::unordered_map<std::string, std::vector<SymbolInfo>> functions_;
 };
 
 } // namespace zara::semantic

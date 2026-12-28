@@ -31,6 +31,7 @@ public:
   [[nodiscard]] const Token &previousToken() const;
   [[nodiscard]] const Token &tokenAt(size_t index) const;
   [[nodiscard]] size_t currentTokenIndex() const noexcept { return currentTokenIndex_; }
+  [[nodiscard]] size_t tokenCount() const noexcept { return tokens_.size(); }
 
   [[nodiscard]] static bool
   isAssignableTarget(const zara::ast::Expr *expression);
