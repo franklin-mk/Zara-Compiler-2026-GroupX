@@ -232,7 +232,7 @@ TEST(TACInterpreterTests, ExposesGapArrayAndStackTypesAreInterchangeable) {
   if (!run.analyzer.errors().empty()) {
     EXPECT_EQ(run.analyzer.errors()[0].message,
               "Cannot initialize 's' of type 'stack' with value of type "
-              "'array'.");
+                             "'int[]'.");
   }
 }
 
