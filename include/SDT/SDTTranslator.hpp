@@ -62,6 +62,11 @@ private:
   fieldType(const std::string &className, const std::string &fieldName) const;
   [[nodiscard]] std::string ownerOfField(const std::string &className,
                                          const std::string &fieldName) const;
+  [[nodiscard]] bool isShadowedField(const std::string &className,
+                                     const std::string &fieldName) const;
+  [[nodiscard]] std::string
+  qualifyField(const std::string &className,
+               const std::string &fieldName) const;
   [[nodiscard]] std::vector<IRInstruction>
   translateStackInitializer(const std::string &stackPlace,
                             const zara::ast::InitializerListExpr &list);

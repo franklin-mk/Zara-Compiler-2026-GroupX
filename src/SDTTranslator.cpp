@@ -425,6 +425,46 @@ std::string SDTTranslator::ownerOfField(const std::string &className,
   return {};
 }
 
+bool SDTTranslator::isShadowedField(const std::string &className,
+                                    const std::string &fieldName) const {
+  if (className.empty() || fieldName.empty())
+    return false;
+  std::unordered_set<std::string> visited;
+  std::string current = className;
+  int count = 0;
+  for (std::size_t step = 0; step <= classParents_.size(); ++step) {
+    if (!visited.insert(current).second)
+      break;
+    const auto it = classFieldDecls_.find(current);
+    if (it != classFieldDecls_.end()) {
+      for (const auto &field : it->second) {
+        if (field.name == fieldName) {
+          ++count;
+          if (count >= 2)
+            return true;
+        }
+      }
+    }
+    const auto parent = classParents_.find(current);
+    if (parent == classParents_.end())
+      break;
+    current = parent->second;
+  }
+  return false;
+}
+
+std::string SDTTranslator::qualifyField(const std::string &className,
+                                        const std::string &fieldName) const {
+  if (className.empty() || fieldName.empty())
+    return fieldName;
+  if (!isShadowedField(className, fieldName))
+    return fieldName;
+  const std::string owner = ownerOfField(className, fieldName);
+  if (owner.empty())
+    return fieldName;
+  return owner + "." + fieldName;
+}
+
 std::vector<IRInstruction> SDTTranslator::translateStackInitializer(
     const std::string &stackPlace, const zara::ast::InitializerListExpr &list) {
   std::vector<IRInstruction> code;
@@ -554,7 +594,8 @@ SynthesizedAttr SDTTranslator::translateExpr(const zara::ast::Expr &expr) {
             if (!out.type.isUnknown()) {
               out.place = newTemp();
               out.code.push_back(
-                  {"MEMBER_LOAD", "this", node.name, out.place});
+                  {"MEMBER_LOAD", "this", qualifyField(currentClass_, node.name),
+                   out.place});
               return out;
             }
           }
@@ -621,7 +662,8 @@ SynthesizedAttr SDTTranslator::translateExpr(const zara::ast::Expr &expr) {
               out.place = rhs.place;
               out.type = fieldType(currentClass_, id->name);
               out.code.push_back(
-                  {"MEMBER_STORE", "this", id->name, rhs.place});
+                  {"MEMBER_STORE", "this", qualifyField(currentClass_, id->name),
+                   rhs.place});
             } else {
               out.place = id->name;
               out.type = lookupVar(id->name);
@@ -644,7 +686,12 @@ SynthesizedAttr SDTTranslator::translateExpr(const zara::ast::Expr &expr) {
             out.place = rhs.place;
             out.type = rhs.type;
             out.code.push_back(
-                {"MEMBER_STORE", obj.place, mem->member, rhs.place});
+                {"MEMBER_STORE", obj.place,
+                 qualifyField(obj.type.kind == zara::semantic::TypeKind::Class
+                                  ? obj.type.className
+                                  : std::string{},
+                              mem->member),
+                 rhs.place});
           } else {
             auto lhs = translateExpr(*node.target);
             appendCode(out.code, lhs.code);
@@ -782,7 +829,13 @@ SynthesizedAttr SDTTranslator::translateExpr(const zara::ast::Expr &expr) {
           out.type = obj.type.kind == zara::semantic::TypeKind::Class
                          ? fieldType(obj.type.className, node.member)
                          : zara::semantic::Type::Unknown();
-          out.code.push_back({"MEMBER_LOAD", obj.place, node.member, out.place});
+          out.code.push_back({"MEMBER_LOAD", obj.place,
+                             qualifyField(obj.type.kind ==
+                                                 zara::semantic::TypeKind::Class
+                                             ? obj.type.className
+                                             : std::string{},
+                                         node.member),
+                             out.place});
           return out;
         } else if constexpr (std::is_same_v<T, zara::ast::IndexExpr>) {
           auto arr = translateExpr(*node.array);
@@ -978,7 +1031,8 @@ SynthesizedAttr SDTTranslator::translateStmt(const zara::ast::Stmt &stmt) {
             auto init = translateExpr(*field.initializer);
             appendCode(fieldInitCode, init.code);
             fieldInitCode.push_back(
-                {"MEMBER_STORE", "this", field.name, init.place});
+                {"MEMBER_STORE", "this", qualifyField(currentClass_, field.name),
+                 init.place});
           }
           currentClass_ = prevClass;
 

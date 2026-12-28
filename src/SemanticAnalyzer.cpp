@@ -420,15 +420,8 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
       const ClassInfo *parentInfo = context_.findClass(ancestor);
       if (!parentInfo)
         break;
-      for (const auto &field : cls->fields) {
-        if (parentInfo->members.contains(field.name)) {
-          context_.report(
-              field.line, field.column,
-              std::format("The variable name '{}' is being used in the parent "
-                          "class '{}'",
-                          field.name, ancestor));
-        }
-      }
+      // Allow a derived class to shadow an inherited field; the two slots are
+      // kept distinct at runtime by qualifying member access with the class.
       ancestor = parentInfo->baseClass.value_or("");
     }
     for (const auto &field : cls->fields) {
@@ -692,7 +685,18 @@ void StatementAnalyzer::analyzeClassDecl(SemanticContext &context,
     if (!parentInfo)
       break;
     for (const auto &[fieldName, fieldSym] : parentInfo->members) {
-      if (!fieldSym.isFunction && !context.lookupLocal(fieldName)) {
+      if (fieldSym.isFunction)
+        continue;
+      bool shadowed = false;
+      for (const auto &ownField : decl.fields) {
+        if (ownField.name == fieldName) {
+          shadowed = true;
+          break;
+        }
+      }
+      if (shadowed)
+        continue;
+      if (!context.lookupLocal(fieldName)) {
         (void)context.declare(fieldSym);
       }
     }
