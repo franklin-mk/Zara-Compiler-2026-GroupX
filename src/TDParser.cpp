@@ -1,3 +1,4 @@
+#include <cstdio>
 
 #include "TDParser.hpp"
 
@@ -281,7 +282,9 @@ bool TDParser::isAssignableTarget(const Expr *expression) const {
 }
 
 bool TDParser::isCallableExpression(const Expr *expression) const {
-  return isPostfixChainBase(expression);
+  return isPostfixChainBase(expression) ||
+         (expression != nullptr &&
+          std::holds_alternative<SuperExpr>(expression->node));
 }
 
 bool TDParser::isIndexableExpression(const Expr *expression) const {
@@ -332,6 +335,7 @@ ProgramPtr TDParser::parse() {
   }
 
   if (!errors_.empty()) {
+    for (auto &e : errors_) fprintf(stderr, "TDERR: %zu:%zu %s\n", e.line, e.column, e.message.c_str());
     return nullptr;
   }
 

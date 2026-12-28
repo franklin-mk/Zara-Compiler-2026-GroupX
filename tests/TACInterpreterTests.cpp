@@ -223,16 +223,40 @@ TEST(TACInterpreterTests, RejectsIndexingNonArrayValue) {
             "Indexing requires an array, got 'int'.");
 }
 
-TEST(TACInterpreterTests, ExposesGapArrayAndStackTypesAreInterchangeable) {
+TEST(TACInterpreterTests, GlobalReturnStopsExecutionAndReturnsValue) {
+  // A global return statement should return its value and not execute any
+  // further instructions.
+  const std::string source =
+      "int a = 1;\nint b = 2;\nreturn a + b;\nint after = 99;\n";
+  Lexer lexer(source);
+  const auto lexResult = lexer.lex();
+  EXPECT_TRUE(lexResult.has_value());
+  BUParser parser(lexResult->tokens, lexResult->symTable);
+  const auto program = parser.parse();
+  EXPECT_NE(program, nullptr);
+  zara::semantic::SemanticAnalyzer analyzer;
+  analyzer.analyze(*program);
+  EXPECT_FALSE(analyzer.hasErrors());
+  zara::sdt::SDTTranslator translator;
+  const auto ir = translator.translate(*program).code;
+  zara::codegen::TACInterpreter vm;
+  const auto ret = vm.execute(ir, {});
+  ASSERT_TRUE(ret.has_value());
+  EXPECT_EQ(*ret, zara::codegen::Value{int64_t{3}}); // a + b = 3
+  EXPECT_FALSE(
+      vm.hasVar("after")); // instructions after global return must not run
+}
+
+TEST(TACInterpreterTests, ArrayAndStackTypesAreNotInterchangeable) {
   auto run = runFullSource("array a = {1, 2}; stack s = a;",
                            zara_test::ParserKind::BottomUp, false);
   EXPECT_EQ(run.analyzer.errors().size(), 1u)
       << "Assigning an array to a stack must be a type error: "
       << run.analyzer.errors().size() << " errors reported";
   if (!run.analyzer.errors().empty()) {
-    EXPECT_EQ(run.analyzer.errors()[0].message,
-              "Cannot initialize 's' of type 'stack' with value of type "
-              "'array'.");
+    EXPECT_EQ(
+        run.analyzer.errors()[0].message,
+        "Cannot initialize 's' of type 'stack' with value of type 'int[]'.");
   }
 }
 
@@ -258,7 +282,8 @@ TEST(TACInterpreterTests, ExposesGapArrayElementAssignmentTypeIsNotChecked) {
   )";
   auto run = runFullSource(source, zara_test::ParserKind::BottomUp, false);
   EXPECT_EQ(run.analyzer.errors().size(), 1u)
-      << "IndexExpr returns Unknown, so element assignment type is never checked";
+      << "IndexExpr returns Unknown, so element assignment type is never "
+         "checked";
   if (!run.analyzer.errors().empty()) {
     EXPECT_EQ(run.analyzer.errors()[0].message,
               "Cannot assign 'string' to element of 'int' array.");
@@ -310,10 +335,6 @@ TEST(TACInterpreterTests, ExposesGapArrayParameterMutationFailsInVm) {
   }
 }
 
-// ============================================================================
-// Stack: intended LIFO interpreter behaviour and diagnostics (currently gaps)
-// ============================================================================
-
 TEST(TACInterpreterTests, ExposesGapStackInitializerListPushPopLifo) {
   constexpr std::string_view source = R"(
     stack s = {1, 2, 3};
@@ -323,16 +344,12 @@ TEST(TACInterpreterTests, ExposesGapStackInitializerListPushPopLifo) {
     int third = s.pop();
     int fourth = s.pop();
   )";
-  try {
-    auto run = runFullSource(source, zara_test::ParserKind::BottomUp);
-    EXPECT_FALSE(run.analyzer.hasErrors());
-    EXPECT_EQ(run.vm.getInt("top"), 4);
-    EXPECT_EQ(run.vm.getInt("second"), 3);
-    EXPECT_EQ(run.vm.getInt("third"), 2);
-    EXPECT_EQ(run.vm.getInt("fourth"), 1);
-  } catch (const std::exception &e) {
-    FAIL() << "Stack push/pop execution failed: " << e.what();
-  }
+  auto run = runFullSource(source, zara_test::ParserKind::BottomUp);
+  EXPECT_FALSE(run.analyzer.hasErrors());
+  EXPECT_EQ(run.vm.getInt("top"), 4);
+  EXPECT_EQ(run.vm.getInt("second"), 3);
+  EXPECT_EQ(run.vm.getInt("third"), 2);
+  EXPECT_EQ(run.vm.getInt("fourth"), 1);
 }
 
 TEST(TACInterpreterTests, ExposesGapStackNewPushPopLifo) {

@@ -21,8 +21,7 @@ std::string typeToString(const Type &type) {
   case TypeKind::String:
     return "string";
   case TypeKind::Array:
-    return type.elementTypeName.empty() ? "array"
-                                        : type.elementTypeName + "[]";
+    return type.elementTypeName.empty() ? "array" : type.elementTypeName + "[]";
   case TypeKind::Stack:
     return type.elementTypeName.empty() ? "stack"
                                         : "stack<" + type.elementTypeName + ">";
@@ -74,8 +73,9 @@ void validateTypeName(SemanticContext &context, const std::string &typeName,
   }
 }
 
-[[nodiscard]] std::vector<Type> analyzeArgumentTypes(
-    SemanticContext &context, const std::vector<zara::ast::ExprPtr> &arguments) {
+[[nodiscard]] std::vector<Type>
+analyzeArgumentTypes(SemanticContext &context,
+                     const std::vector<zara::ast::ExprPtr> &arguments) {
   std::vector<Type> types;
   types.reserve(arguments.size());
   for (const auto &arg : arguments) {
@@ -91,8 +91,7 @@ selectOverloadOrReport(SemanticContext &context, size_t line, size_t column,
                        const std::vector<const SymbolInfo *> &candidates,
                        const std::vector<zara::ast::ExprPtr> &arguments,
                        const std::vector<Type> &argTypes) {
-  if (const SymbolInfo *chosen =
-          context.selectOverload(candidates, argTypes)) {
+  if (const SymbolInfo *chosen = context.selectOverload(candidates, argTypes)) {
     return chosen;
   }
   if (candidates.empty()) {
@@ -135,8 +134,7 @@ ownConstructors(const SemanticContext &context, const std::string &className) {
     return {};
   }
   std::vector<const SymbolInfo *> ctors;
-  if (const auto it = info->methods.find("init");
-      it != info->methods.end()) {
+  if (const auto it = info->methods.find("init"); it != info->methods.end()) {
     for (const auto &sym : it->second) {
       ctors.push_back(&sym);
     }
@@ -216,7 +214,8 @@ ownConstructors(const SemanticContext &context, const std::string &className) {
             if (arg && callsSuper(*arg))
               found = true;
           }
-        } else if constexpr (std::is_same_v<T, zara::ast::InitializerListExpr>) {
+        } else if constexpr (std::is_same_v<T,
+                                            zara::ast::InitializerListExpr>) {
           for (const auto &el : node.elements) {
             if (el && callsSuper(*el))
               found = true;
@@ -307,8 +306,8 @@ void SemanticAnalyzer::analyze(const zara::ast::Program &program) {
 
 void DeclarationCollector::collect(const zara::ast::Program &program) {
   // Keep free functions and class shells first so forward references work.
-  std::vector<std::pair<const zara::ast::ClassDeclStmt *,
-                        std::pair<size_t, size_t>>>
+  std::vector<
+      std::pair<const zara::ast::ClassDeclStmt *, std::pair<size_t, size_t>>>
       classDecls;
   for (const auto &stmtPtr : program.statements) {
     if (!stmtPtr)
@@ -316,10 +315,9 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
     if (const auto *fn =
             std::get_if<zara::ast::FunctionDeclStmt>(&stmtPtr->node)) {
       if (fn->returnType) {
-        validateTypeName(context_, *fn->returnType, fn->line, fn->column,
-                         std::format("for return type of function '{}'.",
-                                     fn->name),
-                         true);
+        validateTypeName(
+            context_, *fn->returnType, fn->line, fn->column,
+            std::format("for return type of function '{}'.", fn->name), true);
       }
       for (const auto &p : fn->parameters) {
         validateTypeName(context_, p.typeName, p.line, p.column,
@@ -367,7 +365,8 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
       info.name = cls->name;
       info.baseClass = cls->baseClass;
       context_.registerClass(std::move(info));
-      classDecls.emplace_back(cls, std::make_pair(stmtPtr->line, stmtPtr->column));
+      classDecls.emplace_back(cls,
+                              std::make_pair(stmtPtr->line, stmtPtr->column));
     }
   }
 
@@ -377,9 +376,9 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
     if (cls->baseClass) {
       const std::string &base = *cls->baseClass;
       if (typeFromName(base).kind != TypeKind::Class) {
-        context_.report(line, column,
-                        std::format("Cannot inherit from built-in type '{}'.",
-                                    base));
+        context_.report(
+            line, column,
+            std::format("Cannot inherit from built-in type '{}'.", base));
       } else if (!context_.findClass(base)) {
         context_.report(line, column,
                         std::format("Unknown parent class '{}'.", base));
@@ -398,9 +397,10 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
           current = *parent->baseClass;
         }
         if (circular) {
-          context_.report(line, column,
-                          std::format("Circular inheritance involving class '{}'.",
-                                      cls->name));
+          context_.report(
+              line, column,
+              std::format("Circular inheritance involving class '{}'.",
+                          cls->name));
         }
       }
     }
@@ -411,8 +411,8 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
     // A parent class may not be extended through a circular chain.
     std::unordered_set<std::string> visited{cls->name};
     std::string ancestor = cls->baseClass.value_or("");
-    for (std::size_t steps = 0; !ancestor.empty() &&
-                                steps <= context_.classHierarchy().size();
+    for (std::size_t steps = 0;
+         !ancestor.empty() && steps <= context_.classHierarchy().size();
          ++steps) {
       if (!visited.insert(ancestor).second) {
         break;
@@ -425,18 +425,39 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
       ancestor = parentInfo->baseClass.value_or("");
     }
     for (const auto &field : cls->fields) {
-      validateTypeName(context_, field.typeName, field.line, field.column,
-                       std::format("for field '{}' in class '{}'.", field.name,
-                                   cls->name));
+      validateTypeName(
+          context_, field.typeName, field.line, field.column,
+          std::format("for field '{}' in class '{}'.", field.name, cls->name));
       SymbolInfo sym;
       sym.name = field.name;
       sym.type = typeFromName(field.typeName);
       sym.line = field.line;
       sym.column = field.column;
+      // Forbid shadowing an inherited field: a derived class may not
+      // redeclare a field whose name already exists in a base class.
+      {
+        std::string ancestor = cls->baseClass.value_or("");
+        std::unordered_set<std::string> visited{cls->name};
+        while (!ancestor.empty() && visited.insert(ancestor).second) {
+          const ClassInfo *parentInfo = context_.findClass(ancestor);
+          if (!parentInfo)
+            break;
+          if (parentInfo->members.contains(field.name)) {
+            context_.report(
+                field.line, field.column,
+                std::format("Redeclaration of inherited field '{}' in class "
+                            "'{}'.",
+                            field.name, cls->name));
+            break;
+          }
+          ancestor = parentInfo->baseClass.value_or("");
+        }
+      }
       if (!info.members.emplace(field.name, sym).second) {
-        context_.report(field.line, field.column,
-                        std::format("Redeclaration of field '{}' in class '{}'.",
-                                    field.name, cls->name));
+        context_.report(
+            field.line, field.column,
+            std::format("Redeclaration of field '{}' in class '{}'.",
+                        field.name, cls->name));
       }
     }
     for (const auto &method : cls->methods) {
@@ -472,9 +493,10 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
         }
       }
       if (duplicate) {
-        context_.report(method.line, method.column,
-                        std::format("Redeclaration of method '{}' in class '{}'.",
-                                    method.name, cls->name));
+        context_.report(
+            method.line, method.column,
+            std::format("Redeclaration of method '{}' in class '{}'.",
+                        method.name, cls->name));
       } else {
         overloads.push_back(std::move(sym));
       }
@@ -493,8 +515,8 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
       std::unordered_set<std::string> visited{cls->name};
       std::string ancestor = cls->baseClass.value_or("");
       bool mismatchReported = false;
-      for (std::size_t steps = 0; !ancestor.empty() &&
-                                  steps <= context_.classHierarchy().size();
+      for (std::size_t steps = 0;
+           !ancestor.empty() && steps <= context_.classHierarchy().size();
            ++steps) {
         if (!visited.insert(ancestor).second)
           break;
@@ -513,10 +535,11 @@ void DeclarationCollector::collect(const zara::ast::Program &program) {
                   base.type.isUnknown() || derived.type.isUnknown() ||
                   context_.isAssignable(base.type, derived.type);
               if (!mismatchReported && (!sameParams || !compatibleReturn)) {
-                context_.report(derived.line, derived.column,
-                                std::format("Overriding method '{}' in class "
-                                            "'{}' does not match base signature.",
-                                            methodName, cls->name));
+                context_.report(
+                    derived.line, derived.column,
+                    std::format("Overriding method '{}' in class "
+                                "'{}' does not match base signature.",
+                                methodName, cls->name));
                 mismatchReported = true;
               }
             }
@@ -676,9 +699,8 @@ void StatementAnalyzer::analyzeClassDecl(SemanticContext &context,
   const ClassInfo *info = context.findClass(decl.name);
   std::string parent = info && info->baseClass ? *info->baseClass : "";
   std::unordered_set<std::string> visited{decl.name};
-  for (std::size_t steps = 0; !parent.empty() &&
-                               steps <= context.classHierarchy().size();
-       ++steps) {
+  for (std::size_t steps = 0;
+       !parent.empty() && steps <= context.classHierarchy().size(); ++steps) {
     if (!visited.insert(parent).second)
       break;
     const ClassInfo *parentInfo = context.findClass(parent);
@@ -795,8 +817,8 @@ void StatementAnalyzer::operator()(const zara::ast::ForStmt &node) const {
 void StatementAnalyzer::operator()(const zara::ast::ReturnStmt &node) const {
   auto currentReturnType = context_.currentReturnType();
   if (!currentReturnType.has_value()) {
-    context_.report(stmt_.line, stmt_.column,
-                    "Return statement used outside of a function.");
+    // A return statement in the global scope is allowed: it terminates
+    // execution of the program and provides the program's return value.
     if (node.value)
       (void)ExpressionAnalyzer::analyzeExpr(context_, *node.value);
     return;
@@ -885,8 +907,9 @@ Type ExpressionAnalyzer::operator()(const zara::ast::UnaryExpr &node) const {
     if (operand.kind != TypeKind::Bool && !operand.isNumeric()) {
       context_.report(
           expr_.line, expr_.column,
-          std::format("Unary '!' requires boolean or numeric operand, got '{}'.",
-                      typeToString(operand)));
+          std::format(
+              "Unary '!' requires boolean or numeric operand, got '{}'.",
+              typeToString(operand)));
     }
     return Type::Bool();
   }
@@ -909,12 +932,9 @@ Type ExpressionAnalyzer::operator()(const zara::ast::BinaryExpr &node) const {
   const bool isBoolResult =
       node.operatorType == Op::GREATERTHAN ||
       node.operatorType == Op::GREATEREQUAL ||
-      node.operatorType == Op::LESSTHAN ||
-      node.operatorType == Op::LESSEQUAL ||
-      node.operatorType == Op::EQUAL ||
-      node.operatorType == Op::NOTEQUAL ||
-      node.operatorType == Op::AND ||
-      node.operatorType == Op::OR;
+      node.operatorType == Op::LESSTHAN || node.operatorType == Op::LESSEQUAL ||
+      node.operatorType == Op::EQUAL || node.operatorType == Op::NOTEQUAL ||
+      node.operatorType == Op::AND || node.operatorType == Op::OR;
 
   if (left.isUnknown() || right.isUnknown()) {
     return isBoolResult ? Type::Bool() : Type::Unknown();
@@ -937,8 +957,7 @@ Type ExpressionAnalyzer::operator()(const zara::ast::BinaryExpr &node) const {
   }
   if (node.operatorType == Op::GREATERTHAN ||
       node.operatorType == Op::GREATEREQUAL ||
-      node.operatorType == Op::LESSTHAN ||
-      node.operatorType == Op::LESSEQUAL) {
+      node.operatorType == Op::LESSTHAN || node.operatorType == Op::LESSEQUAL) {
     if (!left.isNumeric() || !right.isNumeric()) {
       context_.report(
           expr_.line, expr_.column,
@@ -967,10 +986,10 @@ Type ExpressionAnalyzer::operator()(const zara::ast::BinaryExpr &node) const {
     if (!leftOk || !rightOk) {
       context_.report(
           expr_.line, expr_.column,
-          std::format(
-              "Operator '{}' requires boolean or numeric operands, got '{}' and '{}'.",
-              zara::ast::operatorToString(node.operatorType),
-              typeToString(left), typeToString(right)));
+          std::format("Operator '{}' requires boolean or numeric operands, got "
+                      "'{}' and '{}'.",
+                      zara::ast::operatorToString(node.operatorType),
+                      typeToString(left), typeToString(right)));
     }
     return Type::Bool();
   }
@@ -1001,9 +1020,10 @@ Type ExpressionAnalyzer::operator()(const zara::ast::AssignExpr &node) const {
       !context_.isAssignable(target, value)) {
     if (node.target &&
         std::holds_alternative<zara::ast::IndexExpr>(node.target->node)) {
-      context_.report(expr_.line, expr_.column,
-                      std::format("Cannot assign '{}' to element of '{}' array.",
-                                  typeToString(value), typeToString(target)));
+      context_.report(
+          expr_.line, expr_.column,
+          std::format("Cannot assign '{}' to element of '{}' array.",
+                      typeToString(value), typeToString(target)));
     } else {
       context_.report(expr_.line, expr_.column,
                       std::format("Cannot assign '{}' to target of type '{}'.",
@@ -1026,9 +1046,9 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
         context_.inClassMethod() && !context_.currentClassName().empty()
             ? context_.findClass(context_.currentClassName())
             : nullptr;
-    const std::string parent =
-        info && info->baseClass ? *info->baseClass : "";
-    if (parent.empty() || !info || info->baseClass == context_.currentClassName()) {
+    const std::string parent = info && info->baseClass ? *info->baseClass : "";
+    if (parent.empty() || !info ||
+        info->baseClass == context_.currentClassName()) {
       context_.report(expr_.line, expr_.column,
                       "'super' used outside of a derived class method.");
       return Type::Void();
@@ -1038,8 +1058,8 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
     if (ctors.empty()) {
       if (!argTypes.empty()) {
         context_.report(expr_.line, expr_.column,
-                        std::format("{} expects 0 argument(s), got {}.",
-                                    label, argTypes.size()));
+                        std::format("{} expects 0 argument(s), got {}.", label,
+                                    argTypes.size()));
       }
       return Type::Void();
     }
@@ -1063,9 +1083,8 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
     if (sym) {
       const auto candidates = context_.resolveFunctions(id->name);
       const auto *chosen = selectOverloadOrReport(
-          context_, expr_.line, expr_.column,
-          "Function '" + id->name + "'", "'" + id->name + "'", candidates,
-          node.arguments, argTypes);
+          context_, expr_.line, expr_.column, "Function '" + id->name + "'",
+          "'" + id->name + "'", candidates, node.arguments, argTypes);
       return chosen ? chosen->type : Type::Unknown();
     }
     // Unqualified calls inside a class method may target inherited methods.
@@ -1074,15 +1093,13 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
           context_.currentClassName(), id->name);
       if (!inherited.empty()) {
         const auto *chosen = selectOverloadOrReport(
-            context_, expr_.line, expr_.column,
-            "Method '" + id->name + "'", "'" + id->name + "'", inherited,
-            node.arguments, argTypes);
+            context_, expr_.line, expr_.column, "Method '" + id->name + "'",
+            "'" + id->name + "'", inherited, node.arguments, argTypes);
         return chosen ? chosen->type : Type::Unknown();
       }
     }
-    context_.report(
-        expr_.line, expr_.column,
-        std::format("Call to undeclared function '{}'.", id->name));
+    context_.report(expr_.line, expr_.column,
+                    std::format("Call to undeclared function '{}'.", id->name));
     return Type::Unknown();
   }
 
@@ -1093,8 +1110,8 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
     const std::vector<Type> argTypes =
         analyzeArgumentTypes(context_, node.arguments);
     if (objType.kind == TypeKind::Class) {
-      const auto candidates = context_.resolveMethodOverloads(
-          objType.className, mem->member);
+      const auto candidates =
+          context_.resolveMethodOverloads(objType.className, mem->member);
       if (candidates.empty()) {
         context_.report(expr_.line, expr_.column,
                         std::format("Class '{}' has no method '{}'.",
@@ -1102,17 +1119,19 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
         return Type::Unknown();
       }
       const auto *chosen = selectOverloadOrReport(
-          context_, expr_.line, expr_.column,
-          "Method '" + mem->member + "'", "'" + mem->member + "'", candidates,
-          node.arguments, argTypes);
+          context_, expr_.line, expr_.column, "Method '" + mem->member + "'",
+          "'" + mem->member + "'", candidates, node.arguments, argTypes);
       return chosen ? chosen->type : Type::Unknown();
     }
     if (objType.kind == TypeKind::Stack) {
       // Built-in stack methods: push(value), pop(), top(), size().
       const std::size_t expectedArity =
-          mem->member == "push" ? 1 : (mem->member == "pop" ||
-                                       mem->member == "top" ||
-                                       mem->member == "size" ? 0 : 0);
+          mem->member == "push"
+              ? 1
+              : (mem->member == "pop" || mem->member == "top" ||
+                         mem->member == "size"
+                     ? 0
+                     : 0);
       if (mem->member != "push" && mem->member != "pop" &&
           mem->member != "top" && mem->member != "size") {
         context_.report(expr_.line, expr_.column,
@@ -1122,8 +1141,8 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
       const std::string label = "Method '" + mem->member + "'";
       if (expectedArity != argTypes.size()) {
         context_.report(expr_.line, expr_.column,
-                        std::format("{} expects {} argument(s), got {}.",
-                                    label, expectedArity, argTypes.size()));
+                        std::format("{} expects {} argument(s), got {}.", label,
+                                    expectedArity, argTypes.size()));
       } else if (mem->member == "push" && mem->object) {
         const Type elem = objType.elementTypeName.empty()
                               ? Type::Unknown()
@@ -1142,8 +1161,7 @@ Type ExpressionAnalyzer::operator()(const zara::ast::CallExpr &node) const {
                 mem->object->node)) {
           const auto &name =
               std::get<zara::ast::IdentifierExpr>(mem->object->node).name;
-          if (const auto size = context_.stackSize(name);
-              size && *size == 0) {
+          if (const auto size = context_.stackSize(name); size && *size == 0) {
             context_.report(expr_.line, expr_.column,
                             "Cannot pop from an empty stack.");
           } else if (size && mem->member == "pop") {
@@ -1193,9 +1211,10 @@ Type ExpressionAnalyzer::operator()(
                                   objType.className, node.member));
     }
   } else if (!objType.isUnknown() && objType.kind != TypeKind::Stack) {
-    context_.report(expr_.line, expr_.column,
-                    std::format("Cannot access member '{}' on non-class type '{}'.",
-                                node.member, typeToString(objType)));
+    context_.report(
+        expr_.line, expr_.column,
+        std::format("Cannot access member '{}' on non-class type '{}'.",
+                    node.member, typeToString(objType)));
   }
   return Type::Unknown();
 }
@@ -1241,9 +1260,9 @@ Type ExpressionAnalyzer::operator()(const zara::ast::NewExpr &node) const {
   if (node.arraySize) {
     const std::string elem = SemanticContext::stripArraySuffix(node.typeName);
     if (!context_.isValidTypeName(elem)) {
-      context_.report(expr_.line, expr_.column,
-                      std::format("Unknown class '{}' in array allocation.",
-                                  elem));
+      context_.report(
+          expr_.line, expr_.column,
+          std::format("Unknown class '{}' in array allocation.", elem));
     }
     Type sz = analyzeExpr(context_, *node.arraySize);
     if (!sz.isUnknown() && sz.kind != TypeKind::Int) {
@@ -1261,14 +1280,28 @@ Type ExpressionAnalyzer::operator()(const zara::ast::NewExpr &node) const {
   const Type result = typeFromName(node.typeName);
   if (result.kind == TypeKind::Class) {
     if (!context_.isValidTypeName(node.typeName)) {
-      context_.report(expr_.line, expr_.column,
-                      std::format("Unknown class '{}' in object creation.",
-                                  node.typeName));
+      context_.report(
+          expr_.line, expr_.column,
+          std::format("Unknown class '{}' in object creation.", node.typeName));
       return result;
     }
-    // Constructors are declared per class; inherited constructors require an
-    // explicit `super(...)` call in the derived class's own constructor.
-    const auto ctors = ownConstructors(context_, node.typeName);
+    // Constructors are declared per class; a derived class with no own fields
+    // may inherit its base class's constructor, while a derived class with
+    // own fields must declare its own `init` (calling `super` explicitly).
+    const ClassInfo *classInfo = context_.findClass(node.typeName);
+    bool hasOwnFields = false;
+    if (classInfo) {
+      for (const auto &[name, sym] : classInfo->members) {
+        if (!sym.isFunction) {
+          hasOwnFields = true;
+          break;
+        }
+      }
+    }
+    std::vector<const SymbolInfo *> ctors = ownConstructors(context_, node.typeName);
+    if (ctors.empty() && !hasOwnFields && classInfo && classInfo->baseClass) {
+      ctors = context_.resolveMethodOverloads(node.typeName, "init");
+    }
     const std::vector<Type> argTypes =
         analyzeArgumentTypes(context_, node.arguments);
     const std::string label = "Constructor '" + node.typeName + ".init'";
@@ -1284,9 +1317,9 @@ Type ExpressionAnalyzer::operator()(const zara::ast::NewExpr &node) const {
                                    node.arguments, argTypes);
     }
   } else if (node.typeName != "stack") {
-    context_.report(expr_.line, expr_.column,
-                    std::format("Cannot instantiate built-in type '{}'.",
-                                node.typeName));
+    context_.report(
+        expr_.line, expr_.column,
+        std::format("Cannot instantiate built-in type '{}'.", node.typeName));
   }
   return result;
 }

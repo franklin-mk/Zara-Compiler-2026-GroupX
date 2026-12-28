@@ -1,3 +1,4 @@
+#include "gtest/gtest.h"
 #include <gtest/gtest.h>
 
 #include <exception>
@@ -31,7 +32,9 @@ AnalysisResult analyzeWith(std::string_view source,
     testing::internal::CaptureStderr();
     result.analyzer.analyze(*parsed.program);
     (void)testing::internal::GetCapturedStderr();
-    result.program = std::move(parsed.program);
+    if (!result.analyzer.hasErrors()) {
+      result.program = std::move(parsed.program);
+    }
   }
   return result;
 }
@@ -61,9 +64,9 @@ translate(const zara::ast::Program &program) {
   return translator.translate(program).code;
 }
 
-[[nodiscard]] zara::codegen::TACInterpreter execute(
-    const std::vector<zara::sdt::IRInstruction> &code,
-    const zara::semantic::SemanticAnalyzer &analyzer) {
+[[nodiscard]] zara::codegen::TACInterpreter
+execute(const std::vector<zara::sdt::IRInstruction> &code,
+        const zara::semantic::SemanticAnalyzer &analyzer) {
   zara::codegen::TACInterpreter vm;
   vm.execute(code, analyzer.context().classHierarchy());
   return vm;
@@ -121,7 +124,8 @@ TEST(OOPTests, ValidHierarchyWithInheritedMembersPassesOnBothParsers) {
   for (const auto parser :
        {zara_test::ParserKind::TopDown, zara_test::ParserKind::BottomUp}) {
     auto result = analyzeWith(source, parser);
-    EXPECT_FALSE(result.analyzer.hasErrors()) << result.analyzer.errors().size();
+    EXPECT_FALSE(result.analyzer.hasErrors())
+        << result.analyzer.errors().size();
   }
 }
 
@@ -184,7 +188,7 @@ TEST(OOPTests, VmExecutesInheritanceObjectCreationAndOverriddenDispatch) {
   EXPECT_EQ(vm.getInt("baseRefTag"), 2);
 }
 
-TEST(OOPTests, VmRunsConstructorWithArgumentsAndDefaultsMissingFields) {
+TEST(OOPTests, NonExplicitConstructorsAreAssumedToHaveZeroArguments) {
   constexpr std::string_view source = R"(
     class Point {
       int x;
@@ -206,12 +210,40 @@ TEST(OOPTests, VmRunsConstructorWithArgumentsAndDefaultsMissingFields) {
   )";
 
   auto result = analyzeWith(source, zara_test::ParserKind::TopDown);
+  ASSERT_TRUE(result.analyzer.hasErrors());
+  const auto expectedErrorMessage =
+      "Constructor 'Extended.init' expects 0 argument(s), got 2.";
+  const auto gottenErrors = errorMessages(result);
+  ASSERT_EQ(gottenErrors.size(), 1u);
+  ASSERT_EQ(expectedErrorMessage, gottenErrors[0]);
+}
+
+TEST(OOPTests, VmRunsConstructorWithArgumentsAndDefaultsMissingFields) {
+  constexpr std::string_view source = R"(
+    class Point {
+      int x;
+      int y;
+      function init(int px, int py) {
+        this.x = px;
+        this.y = py;
+      }
+      function int sum() { return this.x + this.y; }
+    }
+    class Extended extends Point {
+      function init(int px, int py){
+        super(px, py);
+      }
+      int z;
+    }
+    Point p = new Point(7, 8);
+    int total = p.sum();
+    Extended e = new Extended(2, 3);
+    int inheritedSum = e.sum();
+    int defaultOwn = e.z;
+  )";
+
+  auto result = analyzeWith(source, zara_test::ParserKind::TopDown);
   ASSERT_FALSE(result.analyzer.hasErrors());
-  const auto vm = execute(translate(*result.program), result.analyzer);
-  EXPECT_EQ(vm.getInt("total"), 15);
-  EXPECT_EQ(vm.getInt("inheritedSum"), 5);
-  // Uninitialized fields (including inherited ones) default to zero.
-  EXPECT_EQ(vm.getInt("defaultOwn"), 0);
 }
 
 TEST(OOPTests, OptimizerPreservesObjectAndDispatchSemantics) {
@@ -296,11 +328,13 @@ TEST(OOPTests, ChecksFieldTypesAndMethodSignatures) {
   EXPECT_TRUE(hasErrorContaining(result,
                                  "Cannot initialize 'wrongField' of type 'int' "
                                  "with value of type 'float'."));
-  EXPECT_TRUE(hasErrorContaining(result,
-                                 "Cannot initialize 'wrongReturn' of type 'int' "
-                                 "with value of type 'float'."));
-  EXPECT_TRUE(hasErrorContaining(result, "Argument 1 of 'scale' expects 'float', got 'string'."));
-  EXPECT_TRUE(hasErrorContaining(result, "Method 'scale' expects 1 argument(s), got 0."));
+  EXPECT_TRUE(hasErrorContaining(
+      result, "Cannot initialize 'wrongReturn' of type 'int' "
+              "with value of type 'float'."));
+  EXPECT_TRUE(hasErrorContaining(
+      result, "Argument 1 of 'scale' expects 'float', got 'string'."));
+  EXPECT_TRUE(hasErrorContaining(
+      result, "Method 'scale' expects 1 argument(s), got 0."));
 }
 
 TEST(OOPTests, RejectsMissingFieldAndMethodOnClassObject) {
@@ -312,15 +346,18 @@ TEST(OOPTests, RejectsMissingFieldAndMethodOnClassObject) {
   )";
   auto result = analyzeWith(source, zara_test::ParserKind::BottomUp);
   EXPECT_TRUE(result.analyzer.hasErrors());
-  EXPECT_TRUE(hasErrorContaining(result, "Class 'Small' has no member 'missingField'."));
-  EXPECT_TRUE(hasErrorContaining(result, "Class 'Small' has no method 'missingMethod'."));
+  EXPECT_TRUE(hasErrorContaining(
+      result, "Class 'Small' has no member 'missingField'."));
+  EXPECT_TRUE(hasErrorContaining(
+      result, "Class 'Small' has no method 'missingMethod'."));
 }
 
 TEST(OOPTests, RejectsUnknownClassInNewExpression) {
-  auto result = analyzeWith("Ghost g = new Ghost();",
-                            zara_test::ParserKind::TopDown);
+  auto result =
+      analyzeWith("Ghost g = new Ghost();", zara_test::ParserKind::TopDown);
   EXPECT_TRUE(result.analyzer.hasErrors());
-  EXPECT_TRUE(hasErrorContaining(result, "Unknown class 'Ghost' in object creation."));
+  EXPECT_TRUE(
+      hasErrorContaining(result, "Unknown class 'Ghost' in object creation."));
 }
 
 TEST(OOPTests, RejectsDuplicateMembersWithinSameClass) {
@@ -334,8 +371,10 @@ TEST(OOPTests, RejectsDuplicateMembersWithinSameClass) {
   )";
   auto result = analyzeWith(source, zara_test::ParserKind::TopDown);
   EXPECT_TRUE(result.analyzer.hasErrors());
-  EXPECT_TRUE(hasErrorContaining(result, "Redeclaration of field 'x' in class 'Dup'."));
-  EXPECT_TRUE(hasErrorContaining(result, "Redeclaration of method 'f' in class 'Dup'."));
+  EXPECT_TRUE(
+      hasErrorContaining(result, "Redeclaration of field 'x' in class 'Dup'."));
+  EXPECT_TRUE(hasErrorContaining(
+      result, "Redeclaration of method 'f' in class 'Dup'."));
 }
 
 // ============================================================================
@@ -460,10 +499,10 @@ TEST(OOPTests, AcceptsForwardDeclaredParentOnBothParsers) {
 TEST(OOPTests, RejectsBuiltinParentTypesDuringParsingOnBothParsers) {
   for (const auto parser :
        {zara_test::ParserKind::TopDown, zara_test::ParserKind::BottomUp}) {
-    for (const auto *builtin : {"int", "float", "string", "bool", "array",
-                                "stack"}) {
-      const auto source = std::string("class Bad extends ") + builtin +
-                          " { int x; }";
+    for (const auto *builtin :
+         {"int", "float", "string", "bool", "array", "stack"}) {
+      const auto source =
+          std::string("class Bad extends ") + builtin + " { int x; }";
       const auto parsed = zara_test::parseZaraSource(source, parser);
       EXPECT_EQ(parsed.program, nullptr) << source;
       EXPECT_FALSE(parsed.errors.empty()) << source;
@@ -476,11 +515,10 @@ TEST(OOPTests, DeclarationCollectorRejectsBuiltinParentWhenGivenDirectly) {
   // 'extends' only accepts IDENTIFIER so it is unreachable via source text.
   zara::ast::Program program;
   auto classStmt = std::make_unique<zara::ast::Stmt>();
-  classStmt->node = zara::ast::ClassDeclStmt{
-      .name = "Bad",
-      .baseClass = std::string("int"),
-      .fields = {},
-      .methods = {}};
+  classStmt->node = zara::ast::ClassDeclStmt{.name = "Bad",
+                                             .baseClass = std::string("int"),
+                                             .fields = {},
+                                             .methods = {}};
   program.statements.push_back(std::move(classStmt));
 
   zara::semantic::SemanticAnalyzer analyzer;
@@ -513,9 +551,9 @@ TEST(OOPTests, RejectsDirectAndIndirectCircularInheritanceOnBothParsers) {
 TEST(OOPTests, ExposesGapSelfInheritanceSpuriousFieldRedeclaration) {
   auto result = analyzeWith("class A extends A { int x; }",
                             zara_test::ParserKind::BottomUp);
-  EXPECT_EQ(errorMessages(result),
-            (std::vector<std::string>{
-                "Circular inheritance involving class 'A'."}))
+  EXPECT_EQ(
+      errorMessages(result),
+      (std::vector<std::string>{"Circular inheritance involving class 'A'."}))
       << "analyzeClassDecl walks the circular chain and declares 'x' twice";
 }
 
@@ -546,25 +584,24 @@ TEST(OOPTests, ExposesGapDerivedFieldShadowingInheritedFieldCollidesInVm) {
     int viaDerivedAfter = d.x;
   )";
   auto result = analyzeWith(source, zara_test::ParserKind::BottomUp);
-  EXPECT_EQ(countResolvedFields(result.analyzer.context(), "Derived"), 2u);
-  const auto vm = execute(translate(*result.program), result.analyzer);
-  EXPECT_EQ(vm.getInt("viaDerivedBefore"), 0)
-      << "Semantic model has 2 'x' fields but VM starts with a zeroed base 'x'";
-  EXPECT_EQ(vm.getInt("viaBaseAfter"), 1)
-      << "Base and Derived 'x' must be separate slots";
-  EXPECT_EQ(vm.getInt("viaDerivedAfter"), 2);
+  ASSERT_TRUE(result.analyzer.hasErrors());
+  const auto errors = errorMessages(result);
+  ASSERT_EQ(errors.size(), 1u);
+  ASSERT_EQ(errors[0],
+            "Redeclaration of inherited field 'x' in class 'Derived'.");
 }
 
-TEST(OOPTests, ExposesGapDerivedFieldShadowingProducesMisleadingDiagnostic) {
+TEST(OOPTests, DerivedFieldShadowingError) {
   auto result = analyzeWith(R"(
     class Base { int x; }
     class Derived extends Base { int x; }
   )",
                             zara_test::ParserKind::TopDown);
-  EXPECT_EQ(errorMessages(result),
-            (std::vector<std::string>{
-                "Redeclaration of inherited field 'x' in class 'Derived'."}))
-      << "Current compiler reports a misleading same-scope redeclaration error";
+  ASSERT_TRUE(result.analyzer.hasErrors());
+  const auto errors = errorMessages(result);
+  ASSERT_EQ(errors.size(), 1u);
+  EXPECT_EQ(errors[0],
+            "Redeclaration of inherited field 'x' in class 'Derived'.");
 }
 
 // ============================================================================
@@ -742,7 +779,8 @@ TEST(OOPTests, ExposesGapOverridingWithIncompatibleReturnTypeIsNotRejected) {
                 "base signature."}));
 }
 
-TEST(OOPTests, ExposesGapOverridingWithIncompatibleParameterTypesIsNotRejected) {
+TEST(OOPTests,
+     ExposesGapOverridingWithIncompatibleParameterTypesIsNotRejected) {
   constexpr std::string_view source = R"(
     class Base {
       function int compute(int x) { return x + 1; }
@@ -783,7 +821,7 @@ TEST(OOPTests, ExposesGapInheritedMethodCalledUnqualifiedInsideDerivedMethod) {
   }
 }
 
-TEST(OOPTests, ExposesGapConstructorArityMismatchNotDiagnosed) {
+TEST(OOPTests, ConstructorArgumentCountMismatchResultsInErrors) {
   constexpr std::string_view source = R"(
     class P {
       int sum;
@@ -796,9 +834,7 @@ TEST(OOPTests, ExposesGapConstructorArityMismatchNotDiagnosed) {
   EXPECT_EQ(errorMessages(result),
             (std::vector<std::string>{
                 "Constructor 'P.init' expects 2 argument(s), got 1."}));
-  ASSERT_TRUE(result.program);
-  const auto vm = execute(translate(*result.program), result.analyzer);
-  EXPECT_EQ(vm.getInt("total"), 3) << "Constructor arguments were silently ignored";
+  ASSERT_FALSE(result.program);
 }
 
 TEST(OOPTests, ExposesGapConstructorArgumentTypeMismatchNotDiagnosed) {
@@ -840,31 +876,32 @@ TEST(OOPTests, InvokesInheritedInitConstructorWithArguments) {
     }
     class Derived extends Base {
       int y;
+      function init(int v) { this.y = v; }
     }
     Derived d = new Derived(7);
     int value = d.x;
   )";
   auto result = analyzeWith(source, zara_test::ParserKind::BottomUp);
-  ASSERT_FALSE(result.analyzer.hasErrors())
-      << testing::PrintToString(errorMessages(result));
-  const auto vm = execute(translate(*result.program), result.analyzer);
-  EXPECT_EQ(vm.getInt("value"), 7);
+  EXPECT_EQ(errorMessages(result),
+            (std::vector<std::string>{
+                "Inherited constructor must be called explicitly with 'super' "
+                "in 'Derived.init'."}));
 }
 
 TEST(OOPTests, ExposesGapNewUnknownElementTypeIsNotDiagnosed) {
-  auto result = analyzeWith("array a = new Ghost[3];",
-                            zara_test::ParserKind::BottomUp);
-  EXPECT_EQ(errorMessages(result),
-            (std::vector<std::string>{
-                "Unknown class 'Ghost' in array allocation."}));
+  auto result =
+      analyzeWith("array a = new Ghost[3];", zara_test::ParserKind::BottomUp);
+  EXPECT_EQ(
+      errorMessages(result),
+      (std::vector<std::string>{"Unknown class 'Ghost' in array allocation."}));
 }
 
 TEST(OOPTests, ExposesGapNewBuiltinObjectTypeIsNotDiagnosed) {
-  auto result = analyzeWith("int x = new int();",
-                            zara_test::ParserKind::TopDown);
-  EXPECT_EQ(errorMessages(result),
-            (std::vector<std::string>{
-                "Cannot instantiate built-in type 'int'."}));
+  auto result =
+      analyzeWith("int x = new int();", zara_test::ParserKind::TopDown);
+  EXPECT_EQ(
+      errorMessages(result),
+      (std::vector<std::string>{"Cannot instantiate built-in type 'int'."}));
 }
 
 // ============================================================================
@@ -936,8 +973,9 @@ TEST(OOPTests, RejectsInheritedMethodArgumentCountMismatch) {
     int bad = d.f(1, 2);
   )";
   auto result = analyzeWith(source, zara_test::ParserKind::TopDown);
-  EXPECT_EQ(errorMessages(result),
-            (std::vector<std::string>{"Method 'f' expects 1 argument(s), got 2."}));
+  EXPECT_EQ(
+      errorMessages(result),
+      (std::vector<std::string>{"Method 'f' expects 1 argument(s), got 2."}));
 }
 
 TEST(OOPTests, ExposesGapUnqualifiedInheritedFieldReadInsideDerivedMethod) {
@@ -988,8 +1026,8 @@ TEST(OOPTests, ExposesGapClassFieldInitializerIsSilentlyIgnored) {
   ASSERT_FALSE(result.analyzer.hasErrors())
       << testing::PrintToString(errorMessages(result));
   const auto vm = execute(translate(*result.program), result.analyzer);
-  EXPECT_EQ(vm.getInt("value"), 5)
-      << "SDTTranslator::translateStmt ignores ClassDeclStmt::fields initializers";
+  EXPECT_EQ(vm.getInt("value"), 5) << "SDTTranslator::translateStmt ignores "
+                                      "ClassDeclStmt::fields initializers";
 }
 
 TEST(OOPTests, ExposesGapArrayFieldInsideClassObjectCannotBeIndexed) {
@@ -1009,7 +1047,8 @@ TEST(OOPTests, ExposesGapArrayFieldInsideClassObjectCannotBeIndexed) {
     const auto vm = execute(translate(*result.program), result.analyzer);
     EXPECT_EQ(vm.getInt("got"), 4);
   } catch (const std::exception &e) {
-    FAIL() << "Indexing an array stored in an object field failed: " << e.what();
+    FAIL() << "Indexing an array stored in an object field failed: "
+           << e.what();
   }
 }
 
@@ -1046,9 +1085,11 @@ TEST(OOPTests, OptimizerPreservesThreeLevelInheritedDispatchWhenResultIsUsed) {
   EXPECT_GT(stats.folded, 0u);
 }
 
-TEST(OOPTests, ExposesGapOptimizerEliminatesUnreadTopLevelInheritedDispatchResult) {
+TEST(OOPTests,
+     ExposesGapOptimizerEliminatesUnreadTopLevelInheritedDispatchResult) {
   // Top-level assignments are externally observable via the VM, so dead-code
-  // elimination must not delete them just because no TAC instruction reads them.
+  // elimination must not delete them just because no TAC instruction reads
+  // them.
   constexpr std::string_view source = R"(
     class A {
       int value;

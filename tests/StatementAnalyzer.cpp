@@ -6,10 +6,12 @@
 namespace {
 
 zara::semantic::SemanticAnalyzer analyzeSource(std::string_view source) {
-  auto parse = zara_test::parseZaraSource(source, zara_test::ParserKind::TopDown);
+  auto parse =
+      zara_test::parseZaraSource(source, zara_test::ParserKind::TopDown);
   EXPECT_TRUE(parse.lexSucceeded) << "Lexer failed for:\n" << source;
-  EXPECT_NE(parse.program, nullptr) << "Parser failed for:\n" << source
-                                    << "stderr:\n" << parse.stderrOutput;
+  EXPECT_NE(parse.program, nullptr) << "Parser failed for:\n"
+                                    << source << "stderr:\n"
+                                    << parse.stderrOutput;
   zara::semantic::SemanticAnalyzer analyzer;
   if (parse.program) {
     testing::internal::CaptureStderr();
@@ -42,7 +44,8 @@ TEST(StatementAnalyzerTests, RedeclarationInSameScope) {
     }
   )");
   ASSERT_FALSE(analyzer.errors().empty());
-  EXPECT_EQ(analyzer.errors()[0].message, "Redeclaration of 'x' in the same scope.");
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Redeclaration of 'x' in the same scope.");
 }
 
 TEST(StatementAnalyzerTests, IfConditionMustBeBoolOrNumeric) {
@@ -92,12 +95,11 @@ TEST(StatementAnalyzerTests, ForConditionMustBeBoolOrNumeric) {
             "For condition must be boolean or numeric, got 'string'.");
 }
 
-TEST(StatementAnalyzerTests, ReturnOutsideFunctionReportsMessage) {
+TEST(StatementAnalyzerTests, ReturnOnGlobalIsValid) {
   auto analyzer = analyzeSource(R"(
     return 5;
   )");
-  ASSERT_FALSE(analyzer.errors().empty());
-  EXPECT_EQ(analyzer.errors()[0].message, "Return statement used outside of a function.");
+  ASSERT_TRUE(analyzer.errors().empty());
 }
 
 TEST(StatementAnalyzerTests, ReturnTypeMismatchReportsMessage) {

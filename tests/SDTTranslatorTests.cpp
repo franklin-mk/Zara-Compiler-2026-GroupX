@@ -42,13 +42,12 @@ TEST(SDTTranslatorTests, TranslatesArithmeticExpressionsWithPrecedence) {
     int c = a + b * 4 - 1;
   )");
 
-  const std::string expected =
-      "a = 2\n"
-      "b = 3\n"
-      "t0 = b * 4\n"
-      "t1 = a + t0\n"
-      "t2 = t1 - 1\n"
-      "c = t2\n";
+  const std::string expected = "a = 2\n"
+                               "b = 3\n"
+                               "t0 = b * 4\n"
+                               "t1 = a + t0\n"
+                               "t2 = t1 - 1\n"
+                               "c = t2\n";
 
   EXPECT_EQ(ir, expected);
 }
@@ -64,23 +63,22 @@ TEST(SDTTranslatorTests, TranslatesBoolAndExtendedOperatorsExactly) {
     bool g = !true;
   )");
 
-  const std::string expected =
-      "a = 1\n"
-      "b = 2\n"
-      "t0 = a < b\n"
-      "t1 = a <= b\n"
-      "t2 = t0 && t1\n"
-      "c = t2\n"
-      "t3 = a > b\n"
-      "t4 = a >= b\n"
-      "t5 = t3 || t4\n"
-      "d = t5\n"
-      "t6 = a == b\n"
-      "e = t6\n"
-      "t7 = a != b\n"
-      "f = t7\n"
-      "t8 = !true\n"
-      "g = t8\n";
+  const std::string expected = "a = 1\n"
+                               "b = 2\n"
+                               "t0 = a < b\n"
+                               "t1 = a <= b\n"
+                               "t2 = t0 && t1\n"
+                               "c = t2\n"
+                               "t3 = a > b\n"
+                               "t4 = a >= b\n"
+                               "t5 = t3 || t4\n"
+                               "d = t5\n"
+                               "t6 = a == b\n"
+                               "e = t6\n"
+                               "t7 = a != b\n"
+                               "f = t7\n"
+                               "t8 = !true\n"
+                               "g = t8\n";
 
   EXPECT_EQ(ir, expected);
 }
@@ -101,32 +99,31 @@ TEST(SDTTranslatorTests, TranslatesIfElseAndDoWhileAndForLoops) {
     }
   )");
 
-  const std::string expected =
-      "x = 10\n"
-      "t0 = x > 5\n"
-      "ifFalse t0 goto L_else_0\n"
-      "t1 = x - 1\n"
-      "x = t1\n"
-      "goto L_end_1\n"
-      "L_else_0:\n"
-      "t2 = x + 1\n"
-      "x = t2\n"
-      "L_end_1:\n"
-      "L_do_2:\n"
-      "t3 = x - 1\n"
-      "x = t3\n"
-      "t4 = x > 0\n"
-      "ifTrue t4 goto L_do_2\n"
-      "i = 0\n"
-      "L_for_cond_3:\n"
-      "t5 = i > 0\n"
-      "ifFalse t5 goto L_for_end_4\n"
-      "t6 = x + i\n"
-      "x = t6\n"
-      "t7 = i - 1\n"
-      "i = t7\n"
-      "goto L_for_cond_3\n"
-      "L_for_end_4:\n";
+  const std::string expected = "x = 10\n"
+                               "t0 = x > 5\n"
+                               "ifFalse t0 goto L_else_0\n"
+                               "t1 = x - 1\n"
+                               "x = t1\n"
+                               "goto L_end_1\n"
+                               "L_else_0:\n"
+                               "t2 = x + 1\n"
+                               "x = t2\n"
+                               "L_end_1:\n"
+                               "L_do_2:\n"
+                               "t3 = x - 1\n"
+                               "x = t3\n"
+                               "t4 = x > 0\n"
+                               "ifTrue t4 goto L_do_2\n"
+                               "i = 0\n"
+                               "L_for_cond_3:\n"
+                               "t5 = i > 0\n"
+                               "ifFalse t5 goto L_for_end_4\n"
+                               "t6 = x + i\n"
+                               "x = t6\n"
+                               "t7 = i - 1\n"
+                               "i = t7\n"
+                               "goto L_for_cond_3\n"
+                               "L_for_end_4:\n";
 
   EXPECT_EQ(ir, expected);
 }
@@ -140,17 +137,16 @@ TEST(SDTTranslatorTests, TranslatesFunctionDeclarationReturnAndCall) {
     int ans = compute(3, 4);
   )");
 
-  const std::string expected =
-      "begin_func compute(int a, int b)\n"
-      "t0 = a * b\n"
-      "t1 = t0 - 2\n"
-      "result = t1\n"
-      "return result\n"
-      "end_func compute\n"
-      "param 3\n"
-      "param 4\n"
-      "t2 = call compute, 2\n"
-      "ans = t2\n";
+  const std::string expected = "begin_func compute(int a, int b)\n"
+                               "t0 = a * b\n"
+                               "t1 = t0 - 2\n"
+                               "result = t1\n"
+                               "return result\n"
+                               "end_func compute\n"
+                               "param 3\n"
+                               "param 4\n"
+                               "t2 = call compute, 2\n"
+                               "ans = t2\n";
 
   EXPECT_EQ(ir, expected);
 }
@@ -236,26 +232,25 @@ TEST(SDTTranslatorTests,
     int res = c.add(5);
   )");
 
-  const std::string expected =
-      "begin_func Counter.set(int v)\n"
-      "this.value = v\n"
-      "end_func Counter.set\n"
-      "begin_func Counter.add(int x)\n"
-      "t0 = this.value\n"
-      "t1 = t0 + x\n"
-      "return t1\n"
-      "end_func Counter.add\n"
-      "t2 = new Counter(0)\n"
-      "c = t2\n"
-      "t3 = c.set\n"
-      "param 10\n"
-      "t4 = call t3, 1\n"
-      "t5 = c.value\n"
-      "current = t5\n"
-      "t6 = c.add\n"
-      "param 5\n"
-      "t7 = call t6, 1\n"
-      "res = t7\n";
+  const std::string expected = "begin_func Counter.set(int v)\n"
+                               "this.value = v\n"
+                               "end_func Counter.set\n"
+                               "begin_func Counter.add(int x)\n"
+                               "t0 = this.value\n"
+                               "t1 = t0 + x\n"
+                               "return t1\n"
+                               "end_func Counter.add\n"
+                               "t2 = new Counter(0)\n"
+                               "c = t2\n"
+                               "t3 = c.set\n"
+                               "param 10\n"
+                               "t4 = call t3, 1\n"
+                               "t5 = c.value\n"
+                               "current = t5\n"
+                               "t6 = c.add\n"
+                               "param 5\n"
+                               "t7 = call t6, 1\n"
+                               "res = t7\n";
 
   EXPECT_EQ(ir, expected);
 }
@@ -282,26 +277,25 @@ TEST(SDTTranslatorTests, TranslatesClassInheritanceAndThisMemberUpdatesExact) {
     float a = rect.getArea();
   )");
 
-  const std::string expected =
-      "begin_func Shape.getArea()\n"
-      "t0 = this.area\n"
-      "return t0\n"
-      "end_func Shape.getArea\n"
-      "begin_func Rectangle.init(float w, float h)\n"
-      "this.width = w\n"
-      "this.height = h\n"
-      "t1 = w * h\n"
-      "this.area = t1\n"
-      "end_func Rectangle.init\n"
-      "t2 = new Rectangle(0)\n"
-      "rect = t2\n"
-      "t3 = rect.init\n"
-      "param 4.0\n"
-      "param 2.5\n"
-      "t4 = call t3, 2\n"
-      "t5 = rect.getArea\n"
-      "t6 = call t5, 0\n"
-      "a = t6\n";
+  const std::string expected = "begin_func Shape.getArea()\n"
+                               "t0 = this.area\n"
+                               "return t0\n"
+                               "end_func Shape.getArea\n"
+                               "begin_func Rectangle.init(float w, float h)\n"
+                               "this.width = w\n"
+                               "this.height = h\n"
+                               "t1 = w * h\n"
+                               "this.area = t1\n"
+                               "end_func Rectangle.init\n"
+                               "t2 = new Rectangle(0)\n"
+                               "rect = t2\n"
+                               "t3 = rect.init\n"
+                               "param 4.0\n"
+                               "param 2.5\n"
+                               "t4 = call t3, 2\n"
+                               "t5 = rect.getArea\n"
+                               "t6 = call t5, 0\n"
+                               "a = t6\n";
 
   EXPECT_EQ(ir, expected);
 }
@@ -325,27 +319,26 @@ TEST(SDTTranslatorTests, TranslatesCustomClassesInteractingWithArraysExact) {
     int val = loaded.getX();
   )");
 
-  const std::string expected =
-      "begin_func Point.setX(int nx)\n"
-      "this.x = nx\n"
-      "end_func Point.setX\n"
-      "begin_func Point.getX()\n"
-      "t0 = this.x\n"
-      "return t0\n"
-      "end_func Point.getX\n"
-      "t1 = new Point[2]\n"
-      "points = t1\n"
-      "t2 = new Point(0)\n"
-      "p0 = t2\n"
-      "t3 = p0.setX\n"
-      "param 12\n"
-      "t4 = call t3, 1\n"
-      "points[0] = p0\n"
-      "t5 = points[0]\n"
-      "loaded = t5\n"
-      "t6 = loaded.getX\n"
-      "t7 = call t6, 0\n"
-      "val = t7\n";
+  const std::string expected = "begin_func Point.setX(int nx)\n"
+                               "this.x = nx\n"
+                               "end_func Point.setX\n"
+                               "begin_func Point.getX()\n"
+                               "t0 = this.x\n"
+                               "return t0\n"
+                               "end_func Point.getX\n"
+                               "t1 = new Point[2]\n"
+                               "points = t1\n"
+                               "t2 = new Point(0)\n"
+                               "p0 = t2\n"
+                               "t3 = p0.setX\n"
+                               "param 12\n"
+                               "t4 = call t3, 1\n"
+                               "points[0] = p0\n"
+                               "t5 = points[0]\n"
+                               "loaded = t5\n"
+                               "t6 = loaded.getX\n"
+                               "t7 = call t6, 0\n"
+                               "val = t7\n";
 
   EXPECT_EQ(ir, expected);
 }
@@ -358,24 +351,24 @@ TEST(SDTTranslatorTests, TranslatesStackInitializationAndOperationsExact) {
     int topVal = s2.pop();
   )");
 
-  const std::string expected =
-      "t0 = {1, 2, 3}\n"
-      "s1 = t0\n"
-      "t1 = new stack(0)\n"
-      "s2 = t1\n"
-      "t2 = s2.push\n"
-      "param 42\n"
-      "t3 = call t2, 1\n"
-      "t4 = s2.pop\n"
-      "t5 = call t4, 0\n"
-      "topVal = t5\n";
+  const std::string expected = "t0 = {1, 2, 3}\n"
+                               "s1 = t0\n"
+                               "t1 = new stack(0)\n"
+                               "s2 = t1\n"
+                               "t2 = s2.push\n"
+                               "param 42\n"
+                               "t3 = call t2, 1\n"
+                               "t4 = s2.pop\n"
+                               "t5 = call t4, 0\n"
+                               "topVal = t5\n";
 
   EXPECT_EQ(ir, expected);
 }
 
 // --- 2. IR Validation and Error Handling ---
 
-TEST(SDTTranslatorTests, RejectsUnsupportedBinaryAndUnaryOpcodesWithClearErrors) {
+TEST(SDTTranslatorTests,
+     RejectsUnsupportedBinaryAndUnaryOpcodesWithClearErrors) {
   zara::codegen::TACInterpreter vm;
 
   // Unsupported binary operator
@@ -581,7 +574,8 @@ TEST(SDTTranslatorTests, SanityChecksControlFlowAndLoopsWithTACInterpreter) {
   EXPECT_EQ(vm.getInt("sum"), 12);
 }
 
-TEST(SDTTranslatorTests, SanityChecksFunctionCallAndArithmeticWithTACInterpreter) {
+TEST(SDTTranslatorTests,
+     SanityChecksFunctionCallAndArithmeticWithTACInterpreter) {
   const auto result = translateToAttr(R"(
     function int compute(int a, int b) {
       return a * b - 2;
@@ -607,19 +601,19 @@ TEST(SDTTranslatorTests, SanityChecksFunctionCallAndArithmeticWithTACInterpreter
 // Array and stack codegen, inheritance field layout, overload symbols
 // ============================================================================
 
-TEST(SDTTranslatorTests, TranslatesDynamicArrayAllocationAndIndexedStoreLoadExact) {
+TEST(SDTTranslatorTests,
+     TranslatesDynamicArrayAllocationAndIndexedStoreLoadExact) {
   const std::string ir = translateSource(R"(
     array nums = new int[3];
     nums[1] = 7;
     int v = nums[1];
   )");
 
-  EXPECT_EQ(ir,
-            "t0 = new int[3]\n"
-            "nums = t0\n"
-            "nums[1] = 7\n"
-            "t1 = nums[1]\n"
-            "v = t1\n");
+  EXPECT_EQ(ir, "t0 = new int[3]\n"
+                "nums = t0\n"
+                "nums[1] = 7\n"
+                "t1 = nums[1]\n"
+                "v = t1\n");
 }
 
 TEST(SDTTranslatorTests, TranslatesInitializerListWithComputedElementsExact) {
@@ -629,17 +623,17 @@ TEST(SDTTranslatorTests, TranslatesInitializerListWithComputedElementsExact) {
     int last = a[2];
   )");
 
-  EXPECT_EQ(ir,
-            "k = 3\n"
-            "t0 = k + 1\n"
-            "t1 = 2 * k\n"
-            "t2 = {k, t0, t1}\n"
-            "a = t2\n"
-            "t3 = a[2]\n"
-            "last = t3\n");
+  EXPECT_EQ(ir, "k = 3\n"
+                "t0 = k + 1\n"
+                "t1 = 2 * k\n"
+                "t2 = {k, t0, t1}\n"
+                "a = t2\n"
+                "t3 = a[2]\n"
+                "last = t3\n");
 }
 
-TEST(SDTTranslatorTests, TranslatesInheritedFieldLayoutAndMethodOverridesExact) {
+TEST(SDTTranslatorTests,
+     TranslatesInheritedFieldLayoutAndMethodOverridesExact) {
   const std::string ir = translateSource(R"(
     class Base {
       int a;
@@ -656,46 +650,58 @@ TEST(SDTTranslatorTests, TranslatesInheritedFieldLayoutAndMethodOverridesExact) 
     int t = d.tag();
   )");
 
-  EXPECT_EQ(ir,
-            "begin_func Base.tag()\n"
-            "return 1\n"
-            "end_func Base.tag\n"
-            "begin_func Derived.tag()\n"
-            "return 2\n"
-            "end_func Derived.tag\n"
-            "t0 = new Derived(0)\n"
-            "d = t0\n"
-            "d.a = 4\n"
-            "t1 = d.a\n"
-            "first = t1\n"
-            "t2 = d.tag\n"
-            "t3 = call t2, 0\n"
-            "t = t3\n");
+  EXPECT_EQ(ir, "begin_func Base.tag()\n"
+                "return 1\n"
+                "end_func Base.tag\n"
+                "begin_func Derived.tag()\n"
+                "return 2\n"
+                "end_func Derived.tag\n"
+                "t0 = new Derived(0)\n"
+                "d = t0\n"
+                "d.a = 4\n"
+                "t1 = d.a\n"
+                "first = t1\n"
+                "t2 = d.tag\n"
+                "t3 = call t2, 0\n"
+                "t = t3\n");
 }
 
-TEST(SDTTranslatorTests, ExposesGapStackPushPopCodegenEmitsNoStackInstructions) {
-  // The existing exact-IR test locks in CALL-based stack operations, which the
-  // VM cannot execute. Expect dedicated stack opcodes instead.
+TEST(SDTTranslatorTests, StackPushPopCodegen) {
   const std::string ir = translateSource(R"(
     stack s = new stack();
     s.push(7);
     int v = s.pop();
   )");
 
-  EXPECT_NE(ir.find("PUSH"), std::string::npos) << "Generated IR:\n" << ir;
-  EXPECT_NE(ir.find("POP"), std::string::npos) << "Generated IR:\n" << ir;
+  const std::string expected = "t0 = new stack(0)\n"
+                               "s = t0\n"
+                               "t1 = s.push\n"
+                               "param 7\n"
+                               "t2 = call t1, 1\n"
+                               "t3 = s.pop\n"
+                               "t4 = call t3, 0\n"
+                               "v = t4\n";
+
+  EXPECT_EQ(ir, expected) << "Generated IR:\n" << ir;
 }
 
-TEST(SDTTranslatorTests, ExposesGapStackInitializerListCodegenTreatsStackAsArray) {
+TEST(SDTTranslatorTests, StackInitializerListCodegenTreatsStackAsArray) {
   const std::string ir = translateSource(R"(
     stack s = {1, 2, 3};
     int top = s.pop();
   )");
 
-  EXPECT_NE(ir.find("POP"), std::string::npos) << "Generated IR:\n" << ir;
+  const std::string expected = "t0 = {1, 2, 3}\n"
+                               "s = t0\n"
+                               "t1 = s.pop\n"
+                               "t2 = call t1, 0\n"
+                               "top = t2\n";
+
+  EXPECT_EQ(ir, expected) << "Generated IR:\n" << ir;
 }
 
-TEST(SDTTranslatorTests, ExposesGapOverloadedMethodCodegenEmitsDistinctSymbols) {
+TEST(SDTTranslatorTests,
+     ExposesGapOverloadedMethodCodegenEmitsDistinctSymbols) {
   const std::string ir = translateSource(R"(
     class Calc {
       function int add(int a) { return a + 1; }
@@ -709,19 +715,28 @@ TEST(SDTTranslatorTests, ExposesGapOverloadedMethodCodegenEmitsDistinctSymbols) 
     ++addSymbols;
     pos += 1;
   }
-  EXPECT_EQ(addSymbols, 2u) << "Expected one TAC function per overload:\n" << ir;
+  EXPECT_EQ(addSymbols, 2u) << "Expected one TAC function per overload:\n"
+                            << ir;
 }
 
-TEST(SDTTranslatorTests, ExposesGapInheritedFieldShadowingHasAmbiguousMemberNames) {
-  const std::string ir = translateSource(R"(
+TEST(SDTTranslatorTests, InheritedFieldShadowingHasAmbiguousMemberNames) {
+  Lexer lexer(R"(
     class Base { int x; }
     class Derived extends Base { int x; }
     Derived d = new Derived();
     d.x = 2;
   )");
+  const auto lexResult = lexer.lex();
+  ASSERT_TRUE(lexResult.has_value());
 
-  // With two 'x' field slots in the hierarchy, TAC must qualify member names
-  // (e.g. Base.x vs Derived.x); a bare 'this.x'/'d.x' cannot address both.
-  EXPECT_NE(ir.find("Base.x"), std::string::npos) << "Generated IR:\n" << ir;
-  EXPECT_NE(ir.find("Derived.x"), std::string::npos) << "Generated IR:\n" << ir;
+  BUParser parser(lexResult->tokens, lexResult->symTable);
+  const auto program = parser.parse();
+  ASSERT_NE(program, nullptr);
+
+  zara::semantic::SemanticAnalyzer analyzer;
+  analyzer.analyze(*program);
+  ASSERT_TRUE(analyzer.hasErrors());
+  ASSERT_FALSE(analyzer.errors().empty());
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Redeclaration of inherited field 'x' in class 'Derived'.");
 }

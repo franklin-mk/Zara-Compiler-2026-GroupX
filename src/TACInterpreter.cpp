@@ -338,8 +338,10 @@ std::string TACInterpreter::findOverload(const std::string &className,
   const auto argCost = [&](const std::string &paramType,
                            const Value &arg) -> int {
     if (std::holds_alternative<int64_t>(arg)) {
-      if (paramType == "int") return 0;
-      if (paramType == "float") return 2;
+      if (paramType == "int")
+        return 0;
+      if (paramType == "float")
+        return 2;
       return -1;
     }
     if (std::holds_alternative<double>(arg)) {
@@ -350,19 +352,24 @@ std::string TACInterpreter::findOverload(const std::string &className,
     }
     const std::string handle = std::get<std::string>(arg);
     if (const auto obj = objects_.find(handle); obj != objects_.end()) {
-      if (paramType == "stack" && obj->second.className == "stack") return 0;
-      if (paramType == obj->second.className) return 0;
+      if (paramType == "stack" && obj->second.className == "stack")
+        return 0;
+      if (paramType == obj->second.className)
+        return 0;
       std::string current = obj->second.className;
       for (std::size_t step = 1; step <= classParents_.size(); ++step) {
         const auto parent = classParents_.find(current);
-        if (parent == classParents_.end()) break;
+        if (parent == classParents_.end())
+          break;
         current = parent->second;
-        if (paramType == current) return static_cast<int>(step);
+        if (paramType == current)
+          return static_cast<int>(step);
       }
       return -1;
     }
     if (arrays_.contains(handle)) {
-      if (paramType == "array" || paramType.ends_with("[]")) return 1;
+      if (paramType == "array" || paramType.ends_with("[]"))
+        return 1;
       return -1;
     }
     return paramType == "string" ? 0 : -1;
@@ -371,15 +378,17 @@ std::string TACInterpreter::findOverload(const std::string &className,
   const FunctionInfo *best = nullptr;
   int bestCost = -1;
   for (const auto &[name, info] : functions_) {
-    if (!name.starts_with(prefix)) continue;
-    if (name.size() > prefix.size() && name[prefix.size()] != '$') continue;
-    if (info.params.size() != args.size()) continue;
+    if (!name.starts_with(prefix))
+      continue;
+    if (name.size() > prefix.size() && name[prefix.size()] != '$')
+      continue;
+    if (info.params.size() != args.size())
+      continue;
     int cost = 0;
     bool viable = true;
     for (std::size_t i = 0; i < args.size(); ++i) {
-      const int c = i < info.paramTypes.size()
-                        ? argCost(info.paramTypes[i], args[i])
-                        : 0;
+      const int c =
+          i < info.paramTypes.size() ? argCost(info.paramTypes[i], args[i]) : 0;
       if (c < 0) {
         viable = false;
         break;
@@ -419,7 +428,8 @@ std::optional<Value> TACInterpreter::execute(
     }
   }
 
-  // Pass 2: execute top-level instructions (skipping function bodies until called)
+  // Pass 2: execute top-level instructions (skipping function bodies until
+  // called)
   const auto takeArgs = [&](std::size_t argc) -> std::vector<Value> {
     std::vector<Value> args;
     if (paramQueue_.size() >= argc) {
@@ -429,8 +439,8 @@ std::optional<Value> TACInterpreter::execute(
     }
     return args;
   };
-  const auto resolveArray = [&](const std::string &name)
-      -> std::shared_ptr<std::vector<Value>> {
+  const auto resolveArray =
+      [&](const std::string &name) -> std::shared_ptr<std::vector<Value>> {
     std::string current = name;
     for (std::size_t step = 0; step <= code.size(); ++step) {
       if (const auto it = arrays_.find(current); it != arrays_.end()) {
@@ -549,11 +559,49 @@ std::optional<Value> TACInterpreter::execute(
       if (const auto ref = memberRefs_.find(ins.arg1);
           ref != memberRefs_.end()) {
         const auto obj = objects_.find(ref->second.objectId);
+        const std::string &member = ref->second.member;
+        if (obj == objects_.end() && arrays_.contains(ref->second.objectId)) {
+          // Stack initializer lists are stored as array handles; support the
+          // same push/pop/top/size operations on them.
+          auto arrPtr = arrays_.at(ref->second.objectId);
+          if (member == "push") {
+            if (args.size() != 1) {
+              throw std::runtime_error(
+                  "TACInterpreter: stack push expects 1 argument");
+            }
+            arrPtr->push_back(args[0]);
+            setValue(ins.result, int64_t{0});
+          } else if (member == "pop" || member == "top") {
+            if (!args.empty()) {
+              throw std::runtime_error("TACInterpreter: stack " + member +
+                                       " expects 0 arguments");
+            }
+            if (arrPtr->empty()) {
+              throw std::runtime_error("TACInterpreter: pop from empty stack");
+            }
+            const Value top = arrPtr->back();
+            if (member == "pop") {
+              arrPtr->pop_back();
+            }
+            setValue(ins.result, top);
+          } else if (member == "size") {
+            if (!args.empty()) {
+              throw std::runtime_error(
+                  "TACInterpreter: stack size expects 0 arguments");
+            }
+            setValue(ins.result,
+                     static_cast<int64_t>(arrPtr->size()));
+          } else {
+            throw std::runtime_error("TACInterpreter: unknown stack method '" +
+                                     member + "'");
+          }
+          ++ip;
+          continue;
+        }
         if (obj == objects_.end()) {
           throw std::runtime_error("TACInterpreter: unknown object '" +
                                    ref->second.objectId + "'");
         }
-        const std::string &member = ref->second.member;
         if (obj->second.className == "stack") {
           if (member == "push") {
             if (args.size() != 1) {
@@ -599,9 +647,9 @@ std::optional<Value> TACInterpreter::execute(
           }
         }
         if (funcName.empty()) {
-          throw std::runtime_error("TACInterpreter: unknown method '" +
-                                   member + "' on class '" +
-                                   obj->second.className + "'");
+          throw std::runtime_error("TACInterpreter: unknown method '" + member +
+                                   "' on class '" + obj->second.className +
+                                   "'");
         }
       } else if (!callStack_.empty() &&
                  funcName.find(".init") != std::string::npos &&
@@ -679,7 +727,19 @@ std::optional<Value> TACInterpreter::execute(
       const std::size_t argc = static_cast<std::size_t>(std::stoul(ins.arg2));
       std::vector<Value> args = takeArgs(argc);
       if (ins.arg1 != "stack") {
-        const std::string ctor = findOverload(ins.arg1, "init", args);
+        std::string ctor = findOverload(ins.arg1, "init", args);
+        if (ctor.empty()) {
+          std::string current = ins.arg1;
+          for (std::size_t step = 0; step <= classParents_.size(); ++step) {
+            const auto parent = classParents_.find(current);
+            if (parent == classParents_.end())
+              break;
+            current = parent->second;
+            ctor = findOverload(current, "init", args);
+            if (!ctor.empty())
+              break;
+          }
+        }
         if (!ctor.empty()) {
           CallFrame frame;
           frame.returnIp = ip + 1;
@@ -699,12 +759,21 @@ std::optional<Value> TACInterpreter::execute(
     }
     if (ins.op == "MEMBER_LOAD") {
       const std::string objId = std::get<std::string>(resolveValue(ins.arg1));
-      const auto &fields = objects_.at(objId).fields;
-      if (const auto field = fields.find(ins.arg2); field != fields.end()) {
-        setValue(ins.result, field->second);
-      } else {
-        // Uninitialized (including inherited) fields default to zero.
+      if (objects_.contains(objId)) {
+        const auto &fields = objects_.at(objId).fields;
+        if (const auto field = fields.find(ins.arg2); field != fields.end()) {
+          setValue(ins.result, field->second);
+        } else {
+          // Uninitialized (including inherited) fields default to zero.
+          setValue(ins.result, int64_t{0});
+        }
+      } else if (arrays_.contains(objId)) {
+        // Stack/array handles expose push/pop/top/size even though they are
+        // not heap objects.
         setValue(ins.result, int64_t{0});
+      } else {
+        throw std::runtime_error("TACInterpreter: unknown object '" + objId +
+                                 "'");
       }
       memberRefs_[ins.result] = {objId, ins.arg2};
       ++ip;

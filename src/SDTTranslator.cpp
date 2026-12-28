@@ -912,21 +912,9 @@ SynthesizedAttr SDTTranslator::translateStmt(const zara::ast::Stmt &stmt) {
           out.place = node.name;
           out.type = varType;
           if (node.initializer) {
-            if (varType.kind == zara::semantic::TypeKind::Stack &&
-                std::holds_alternative<zara::ast::InitializerListExpr>(
-                    node.initializer->node)) {
-              const std::string temp = newTemp();
-              out.code.push_back({"NEW_OBJ", "stack", "0", temp});
-              out.code.push_back({"ASSIGN", temp, "", node.name});
-              appendCode(out.code, translateStackInitializer(
-                                      node.name,
-                                      std::get<zara::ast::InitializerListExpr>(
-                                          node.initializer->node)));
-            } else {
-              auto init = translateExpr(*node.initializer);
-              appendCode(out.code, init.code);
-              out.code.push_back({"ASSIGN", init.place, "", node.name});
-            }
+            auto init = translateExpr(*node.initializer);
+            appendCode(out.code, init.code);
+            out.code.push_back({"ASSIGN", init.place, "", node.name});
           }
           return out;
         } else if constexpr (std::is_same_v<T, zara::ast::BlockStmt>) {

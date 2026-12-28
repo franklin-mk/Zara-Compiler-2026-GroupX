@@ -59,9 +59,7 @@ public:
     return symbols_.declare(symbol);
   }
 
-  [[nodiscard]] SymbolTable &symbolTable() noexcept {
-    return symbols_;
-  }
+  [[nodiscard]] SymbolTable &symbolTable() noexcept { return symbols_; }
 
   [[nodiscard]] const SymbolTable &symbolTable() const noexcept {
     return symbols_;
@@ -72,9 +70,7 @@ public:
     zara::diagnostics::printError(line, column, message);
   }
 
-  [[nodiscard]] bool hasErrors() const noexcept {
-    return !errors_.empty();
-  }
+  [[nodiscard]] bool hasErrors() const noexcept { return !errors_.empty(); }
 
   [[nodiscard]] const std::vector<SemanticError> &errors() const noexcept {
     return errors_;
@@ -88,26 +84,18 @@ public:
     currentReturnType_ = std::move(t);
   }
 
-  [[nodiscard]] int loopDepth() const {
-    return loopDepth_;
-  }
+  [[nodiscard]] int loopDepth() const { return loopDepth_; }
 
-  void enterLoop() {
-    ++loopDepth_;
-  }
+  void enterLoop() { ++loopDepth_; }
 
   void leaveLoop() {
     if (loopDepth_ > 0)
       --loopDepth_;
   }
 
-  [[nodiscard]] bool inClassMethod() const {
-    return inClassMethod_;
-  }
+  [[nodiscard]] bool inClassMethod() const { return inClassMethod_; }
 
-  void setInClassMethod(bool v) {
-    inClassMethod_ = v;
-  }
+  void setInClassMethod(bool v) { inClassMethod_ = v; }
 
   [[nodiscard]] const std::string &currentClassName() const {
     return currentClassName_;
@@ -177,12 +165,14 @@ public:
   }
 
   [[nodiscard]] const SymbolInfo *
-  resolveField(const std::string &className, const std::string &fieldName) const {
+  resolveField(const std::string &className,
+               const std::string &fieldName) const {
     return resolveMember(className, fieldName, false);
   }
 
-  [[nodiscard]] const SymbolInfo *resolveMethod(const std::string &className,
-                                                const std::string &methodName) const {
+  [[nodiscard]] const SymbolInfo *
+  resolveMethod(const std::string &className,
+                const std::string &methodName) const {
     const auto overloads = resolveMethodOverloads(className, methodName);
     return overloads.empty() ? nullptr : overloads.front();
   }
@@ -228,8 +218,7 @@ public:
                                           const SymbolInfo &b) {
     return a.paramTypes.size() == b.paramTypes.size() &&
            std::equal(a.paramTypes.begin(), a.paramTypes.end(),
-                      b.paramTypes.begin(),
-                      [](const Type &x, const Type &y) {
+                      b.paramTypes.begin(), [](const Type &x, const Type &y) {
                         return x.kind == y.kind && x.className == y.className &&
                                x.elementTypeName == y.elementTypeName;
                       });
@@ -256,9 +245,8 @@ public:
       if (arg.elementTypeName.empty() || param.elementTypeName.empty()) {
         return 1;
       }
-      const int elemCost =
-          conversionCost(typeFromName(param.elementTypeName),
-                         typeFromName(arg.elementTypeName));
+      const int elemCost = conversionCost(typeFromName(param.elementTypeName),
+                                          typeFromName(arg.elementTypeName));
       return elemCost < 0 ? -1 : elemCost + 1;
     }
     return -1;
@@ -278,7 +266,8 @@ public:
       for (std::size_t i = 0; i < argTypes.size(); ++i) {
         const int argCost =
             conversionCost(candidate->paramTypes[i], argTypes[i]);
-        if (argCost < 0 || !isAssignable(candidate->paramTypes[i], argTypes[i])) {
+        if (argCost < 0 ||
+            !isAssignable(candidate->paramTypes[i], argTypes[i])) {
           viable = false;
           break;
         }

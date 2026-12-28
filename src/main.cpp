@@ -16,6 +16,7 @@
 #include "Lexer.hpp"
 #include "Opt/TACOptimizer.hpp"
 #include "Parser/PrettyPrintor.hpp"
+#include "SDT/SDTAttributes.hpp"
 #include "SDT/SDTTranslator.hpp"
 #include "SemanticAnalyzer.hpp"
 #include "TDParser.hpp"
@@ -204,14 +205,14 @@ int main(int argumentCount, char *argumentValues[]) {
                  filePath.filename().string());
     zara::sdt::SDTTranslator translator;
     const auto sdtResult = translator.translate(*parsedProgram);
-    std::println("--- Week 7 TAC Intermediate Instructions ---");
+    std::println("\n\nTAC Intermediate Instructions\n");
     std::print("{}", translator.dump(sdtResult));
 
     std::vector<zara::sdt::IRInstruction> codeToRun = sdtResult.code;
+    std::vector<zara::sdt::IRInstruction> optimized;
     if (options->optimize) {
       zara::opt::OptimizationStats stats;
-      const auto optimized =
-          zara::opt::TACOptimizer::optimize(sdtResult.code, stats);
+      optimized = zara::opt::TACOptimizer::optimize(sdtResult.code, stats);
       std::println("--- Week 8 Optimized TAC Instructions ---");
       for (const auto &instr : optimized) {
         std::println("{}", instr.toString());
@@ -228,9 +229,7 @@ int main(int argumentCount, char *argumentValues[]) {
       zara::codegen::TACInterpreter vm;
       const auto ret =
           vm.execute(sdtResult.code, analyzer.context().classHierarchy());
-      if (options->optimize) {
-        std::println("--- Week 7 VM Result ---");
-      }
+
       if (ret.has_value()) {
         std::visit([](const auto &v) { std::println("Return value: {}", v); },
                    *ret);
@@ -241,18 +240,21 @@ int main(int argumentCount, char *argumentValues[]) {
       if (options->optimize) {
         zara::codegen::TACInterpreter optimizedVm;
         const auto optimizedRet =
-            optimizedVm.execute(codeToRun, analyzer.context().classHierarchy());
-        std::println("--- Week 8 VM Result ---");
+            optimizedVm.execute(optimized, analyzer.context().classHierarchy());
         if (optimizedRet.has_value()) {
-          std::visit(
-              [](const auto &v) { std::println("Return value: {}", v); },
-              *optimizedRet);
+          std::visit([](const auto &v) { std::println("Return value: {}", v); },
+                     *optimizedRet);
         } else {
           std::println("No top-level return value.");
         }
+
         const bool match = ret.has_value() == optimizedRet.has_value() &&
                            (!ret.has_value() || *ret == *optimizedRet);
-        std::println("Results match: {}", match ? "yes" : "no");
+        if (!match) {
+          throw std::runtime_error(
+              "The result of the optimized instructions does not match with "
+              "that of the gotten instructions. Aborting now");
+        }
       }
     }
     std::println("");

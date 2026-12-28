@@ -628,6 +628,9 @@ class_body:
       yyerrok;
       $$ = std::move($1);
     }
+  | class_body RETURN expression SEMICOLON {
+      throw parser::syntax_error(@2, "Expected field or method declaration in class body.");
+    }
   ;
 
 type_name:

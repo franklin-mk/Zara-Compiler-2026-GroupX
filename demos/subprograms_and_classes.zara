@@ -35,3 +35,4 @@ rect.initRect(4.5, 2.0);
 float rectArea = rect.getArea();
 int fact5 = factorial(5);
 stack history = new stack();
+factorial(5);
