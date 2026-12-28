@@ -552,7 +552,9 @@ SynthesizedAttr SDTTranslator::translateExpr(const zara::ast::Expr &expr) {
           if (out.type.isUnknown() && !currentClass_.empty()) {
             out.type = fieldType(currentClass_, node.name);
             if (!out.type.isUnknown()) {
-              out.place = "this." + node.name;
+              out.place = newTemp();
+              out.code.push_back(
+                  {"MEMBER_LOAD", "this", node.name, out.place});
               return out;
             }
           }

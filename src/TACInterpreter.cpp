@@ -429,15 +429,24 @@ std::optional<Value> TACInterpreter::execute(
     }
     return args;
   };
-  const auto bindParam = [&](CallFrame &frame, const std::string &paramName,
-                             const Value &arg) {
-    if (const auto *s = std::get_if<std::string>(&arg);
-        s && arrays_.contains(*s)) {
-      arrays_[paramName] = arrays_.at(*s);
-      frame.locals[paramName] = paramName;
-    } else {
-      frame.locals[paramName] = arg;
+  const auto resolveArray = [&](const std::string &name)
+      -> std::shared_ptr<std::vector<Value>> {
+    std::string current = name;
+    for (std::size_t step = 0; step <= code.size(); ++step) {
+      if (const auto it = arrays_.find(current); it != arrays_.end()) {
+        return it->second;
+      }
+      if (!hasVar(current)) {
+        break;
+      }
+      const Value v = getVar(current);
+      const auto *s = std::get_if<std::string>(&v);
+      if (!s || *s == current) {
+        break;
+      }
+      current = *s;
     }
+    throw std::runtime_error("TACInterpreter: unknown array '" + name + "'");
   };
 
   std::optional<Value> lastReturn;
@@ -616,7 +625,7 @@ std::optional<Value> TACInterpreter::execute(
       }
       for (std::size_t p = 0; p < it->second.params.size() && p < args.size();
            ++p) {
-        bindParam(frame, it->second.params[p], args[p]);
+        frame.locals[it->second.params[p]] = args[p];
       }
       callStack_.push_back(std::move(frame));
       ip = it->second.startIp;
@@ -649,14 +658,14 @@ std::optional<Value> TACInterpreter::execute(
     if (ins.op == "INDEX_LOAD") {
       const auto idx =
           static_cast<std::size_t>(std::get<int64_t>(resolveValue(ins.arg2)));
-      setValue(ins.result, arrays_.at(ins.arg1)->at(idx));
+      setValue(ins.result, resolveArray(ins.arg1)->at(idx));
       ++ip;
       continue;
     }
     if (ins.op == "INDEX_STORE") {
       const auto idx =
           static_cast<std::size_t>(std::get<int64_t>(resolveValue(ins.arg2)));
-      arrays_.at(ins.arg1)->at(idx) = resolveValue(ins.result);
+      resolveArray(ins.arg1)->at(idx) = resolveValue(ins.result);
       ++ip;
       continue;
     }
@@ -678,7 +687,7 @@ std::optional<Value> TACInterpreter::execute(
           const auto &info = functions_.at(ctor);
           for (std::size_t p = 0; p < info.params.size() && p < args.size();
                ++p) {
-            bindParam(frame, info.params[p], args[p]);
+            frame.locals[info.params[p]] = args[p];
           }
           callStack_.push_back(std::move(frame));
           ip = info.startIp;
