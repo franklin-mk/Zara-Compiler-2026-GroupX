@@ -18,6 +18,7 @@ public:
   Type operator()(const zara::ast::LiteralExpr &node) const;
   Type operator()(const zara::ast::IdentifierExpr &node) const;
   Type operator()(const zara::ast::ThisExpr &node) const;
+  Type operator()(const zara::ast::SuperExpr &node) const;
   Type operator()(const zara::ast::UnaryExpr &node) const;
   Type operator()(const zara::ast::BinaryExpr &node) const;
   Type operator()(const zara::ast::AssignExpr &node) const;

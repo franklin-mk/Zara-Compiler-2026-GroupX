@@ -21,7 +21,8 @@ struct SymbolTable {
   void pushScope();
   void popScope();
   [[nodiscard]] bool declare(const zara::semantic::SymbolInfo &symbol);
-  [[nodiscard]] zara::semantic::SymbolInfo *lookupLocal(const std::string &name);
+  [[nodiscard]] zara::semantic::SymbolInfo *
+  lookupLocal(const std::string &name);
   [[nodiscard]] zara::semantic::SymbolInfo *lookup(const std::string &name);
 
 private:

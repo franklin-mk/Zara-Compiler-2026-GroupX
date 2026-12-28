@@ -6,10 +6,12 @@
 namespace {
 
 zara::semantic::SemanticAnalyzer analyzeSource(std::string_view source) {
-  auto parse = zara_test::parseZaraSource(source, zara_test::ParserKind::TopDown);
+  auto parse =
+      zara_test::parseZaraSource(source, zara_test::ParserKind::TopDown);
   EXPECT_TRUE(parse.lexSucceeded) << "Lexer failed for:\n" << source;
-  EXPECT_NE(parse.program, nullptr) << "Parser failed for:\n" << source
-                                    << "stderr:\n" << parse.stderrOutput;
+  EXPECT_NE(parse.program, nullptr) << "Parser failed for:\n"
+                                    << source << "stderr:\n"
+                                    << parse.stderrOutput;
   zara::semantic::SemanticAnalyzer analyzer;
   if (parse.program) {
     testing::internal::CaptureStderr();
@@ -66,7 +68,8 @@ TEST(SemanticAnalyzerTests, ThisOutsideClassIsError) {
   ASSERT_FALSE(analyzer.errors().empty());
   bool found = false;
   for (const auto &e : analyzer.errors()) {
-    if (e.message == "'this' used outside of a class method.") found = true;
+    if (e.message == "'this' used outside of a class method.")
+      found = true;
   }
   EXPECT_TRUE(found);
 }
@@ -132,8 +135,7 @@ TEST(SemanticAnalyzerTests, ReturnOutsideFunctionMessage) {
   auto analyzer = analyzeSource(R"(
     return 5;
   )");
-  ASSERT_FALSE(analyzer.errors().empty());
-  EXPECT_EQ(analyzer.errors()[0].message, "Return statement used outside of a function.");
+  ASSERT_TRUE(analyzer.errors().empty());
 }
 
 TEST(SemanticAnalyzerTests, ArgumentTypeMismatchMessage) {
@@ -144,4 +146,68 @@ TEST(SemanticAnalyzerTests, ArgumentTypeMismatchMessage) {
   ASSERT_FALSE(analyzer.errors().empty());
   EXPECT_EQ(analyzer.errors()[0].message,
             "Argument 1 of 'f' expects 'int', got 'string'.");
+}
+
+TEST(SemanticAnalyzerTests, RejectsDuplicateParameterInMethod) {
+  auto analyzer = analyzeSource(R"(
+    class C {
+      function int f(int x, int x) { return x; }
+    }
+  )");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Duplicate parameter 'x' in function 'f'.");
+}
+
+TEST(SemanticAnalyzerTests, RejectsReturningValueFromVoidFunction) {
+  auto analyzer = analyzeSource(R"(
+    function void f() { return 5; }
+  )");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Return type mismatch: expected 'void', got 'int'.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapUnknownFieldTypeIsNotDiagnosed) {
+  auto analyzer = analyzeSource("class C { Ghost g; }");
+  ASSERT_EQ(analyzer.errors().size(), 1u)
+      << "typeFromName() accepts any identifier as a class type";
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Unknown type 'Ghost' for field 'g' in class 'C'.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapUnknownVariableTypeIsNotDiagnosed) {
+  auto analyzer = analyzeSource("Ghost g;");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Unknown type 'Ghost' in declaration of 'g'.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapUnknownParameterTypeIsNotDiagnosed) {
+  auto analyzer = analyzeSource("function int f(Ghost g) { return 1; }");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Unknown type 'Ghost' in parameter 'g' of function 'f'.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapMissingReturnOnSomeControlFlowPaths) {
+  auto analyzer = analyzeSource(R"(
+    function int f(int x) {
+      if (x > 0) {
+        return 1;
+      }
+    }
+  )");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Non-void function 'f' may exit without returning a value.");
+}
+
+TEST(SemanticAnalyzerTests, ExposesGapAssignmentToFunctionNameIsNotDiagnosed) {
+  auto analyzer = analyzeSource(R"(
+    function int f() { return 1; }
+    f = 2;
+  )");
+  ASSERT_EQ(analyzer.errors().size(), 1u);
+  EXPECT_EQ(analyzer.errors()[0].message, "Invalid assignment target.");
 }

@@ -404,3 +404,43 @@ TEST(TACOptimizerTests, IsIdempotent) {
   const auto twice = zara::opt::TACOptimizer::optimize(once);
   EXPECT_EQ(dumpCode(once), dumpCode(twice));
 }
+
+TEST(TACOptimizerTests, PreservesArrayAllocationIndexedStoresAndReads) {
+  zara::opt::OptimizationStats stats;
+  const auto optimized = optimizeAndCheck(R"(
+    array nums = new int[3];
+    nums[0] = 1 + 2;
+    nums[2] = nums[0] * 4;
+    int result = nums[2];
+    int guard = 0;
+    while (result > guard) {
+      guard = guard + 1;
+    }
+  )", &stats);
+  EXPECT_GT(stats.folded, 0U);
+  const std::string ir = dumpCode(optimized);
+  EXPECT_NE(ir.find("new int[3]"), std::string::npos);
+  EXPECT_NE(ir.find("nums[0] = "), std::string::npos);
+  EXPECT_NE(ir.find("nums[2] = "), std::string::npos);
+
+  zara::codegen::TACInterpreter vm;
+  vm.execute(optimized);
+  EXPECT_EQ(vm.getInt("result"), 12);
+  EXPECT_EQ(vm.getInt("guard"), 12);
+}
+
+TEST(TACOptimizerTests, ExposesGapOptimizerEliminatesUnreadTopLevelArrayRead) {
+  const std::vector<IRInstruction> raw = translateSource(R"(
+    array nums = {1, 2, 3};
+    nums[0] = 42;
+    int first = nums[0];
+  )");
+  const auto optimized = zara::opt::TACOptimizer::optimize(raw);
+  zara::codegen::TACInterpreter beforeVm;
+  zara::codegen::TACInterpreter afterVm;
+  beforeVm.execute(raw);
+  afterVm.execute(optimized);
+  EXPECT_EQ(beforeVm.getInt("first"), 42);
+  EXPECT_EQ(afterVm.getInt("first"), 42)
+      << "DCE removed the observable top-level assignment 'first = nums[0]'";
+}

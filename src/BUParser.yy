@@ -78,6 +78,7 @@
 %token NEW "new"
 %token EXTENDS "extends"
 %token THIS "this"
+%token SUPERKW "super"
 
 // Operators and delimiters.
 %token ASSIGNMENT "="
@@ -103,6 +104,7 @@
 %token RIGHTBRACE "}"
 %token LEFTBRACKET "["
 %token RIGHTBRACKET "]"
+%token ARRAY_SUFFIX "[]"
 
 // The dangling-else conflict is resolved in favour of shifting ELSE, which
 // binds an else to the nearest unmatched if (the same behaviour as TDParser).
@@ -162,7 +164,7 @@
 %type <std::vector<zara::ast::ExprPtr>> expression_list
 %type <std::vector<zara::ast::ExprPtr>> initializer_list
 
-%type <std::string> type_name
+%type <std::string> base_type type_name typed_type_name
 %type <std::optional<std::string>> class_extends
 %type <BUParserFunctionTail> function_tail
 %type <BUParserClassBody> class_body
@@ -500,6 +502,9 @@ statement_primary:
   | THIS {
       $$ = makeExpression<ThisExpr>(buLine(@1), buColumn(@1));
     }
+  | SUPERKW {
+      $$ = makeExpression<SuperExpr>(buLine(@1), buColumn(@1));
+    }
   | LEFTPAREN expression RIGHTPAREN {
       $$ = std::move($2);
     }
@@ -521,7 +526,7 @@ variable_declaration:
   ;
 
 variable_declaration_core:
-    type_name IDENTIFIER variable_initializer {
+    typed_type_name IDENTIFIER variable_initializer {
       $$ = VarDeclStmt{
           .line = buLine(@1),
           .column = buColumn(@1),
@@ -548,7 +553,7 @@ function_declaration:
           .body = std::move($3.body),
       };
     }
-  | FUNCTION type_name IDENTIFIER function_tail {
+  | FUNCTION typed_type_name IDENTIFIER function_tail {
       $$ = FunctionDeclStmt{
           .line = buLine(@1),
           .column = buColumn(@1),
@@ -582,7 +587,7 @@ parameter_list:
   ;
 
 parameter:
-    type_name IDENTIFIER {
+    typed_type_name IDENTIFIER {
       $$ = Parameter{
           .typeName = std::move($1),
           .name = std::move($2),
@@ -623,9 +628,21 @@ class_body:
       yyerrok;
       $$ = std::move($1);
     }
+  | class_body RETURN expression SEMICOLON {
+      throw parser::syntax_error(@2, "Expected field or method declaration in class body.");
+    }
   ;
 
 type_name:
+    base_type { $$ = std::move($1); }
+  ;
+
+typed_type_name:
+    type_name { $$ = std::move($1); }
+  | type_name ARRAY_SUFFIX { $$ = std::move($1) + "[]"; }
+  ;
+
+base_type:
     STRINGKW { $$ = "string"; }
   | FLOATKW { $$ = "float"; }
   | INTEGERKW { $$ = "int"; }
@@ -800,6 +817,9 @@ primary:
   | THIS {
       $$ = makeExpression<ThisExpr>(buLine(@1), buColumn(@1));
     }
+  | SUPERKW {
+      $$ = makeExpression<SuperExpr>(buLine(@1), buColumn(@1));
+    }
   | LEFTPAREN expression RIGHTPAREN {
       $$ = std::move($2);
     }
@@ -900,6 +920,8 @@ parser::symbol_type yylex(::BUParser& buParser) {
     return parser::make_EXTENDS(tokenLocation);
   case TokenType::THIS:
     return parser::make_THIS(tokenLocation);
+  case TokenType::SUPERKW:
+    return parser::make_SUPERKW(tokenLocation);
 
   case TokenType::ASSIGNMENT:
     return parser::make_ASSIGNMENT(tokenLocation);
@@ -947,6 +969,8 @@ parser::symbol_type yylex(::BUParser& buParser) {
     return parser::make_LEFTBRACKET(tokenLocation);
   case TokenType::RIGHTBRACKET:
     return parser::make_RIGHTBRACKET(tokenLocation);
+  case TokenType::ARRAY_SUFFIX:
+    return parser::make_ARRAY_SUFFIX(tokenLocation);
 
   case TokenType::ENDOFFILE:
     return parser::make_YYEOF(tokenLocation);
@@ -978,7 +1002,25 @@ void parser::report_syntax_error(const context& ctx) const {
 
   enum { MAX_EXPECTED = 32 };
   symbol_kind_type expected[MAX_EXPECTED];
-  const int n = ctx.expected_tokens(expected, MAX_EXPECTED);
+  const int rawCount = ctx.expected_tokens(expected, MAX_EXPECTED);
+  // The postfix '[]' array-suffix token is an alternative to IDENTIFIER after
+  // a type name; normalize it so declaration diagnostics stay unchanged.
+  int n = 0;
+  for (int i = 0; i < rawCount; ++i) {
+    const symbol_kind_type kind =
+        (expected[i] == symbol_kind::S_ARRAY_SUFFIX)
+            ? symbol_kind::S_IDENTIFIER
+            : expected[i];
+    bool seen = false;
+    for (int j = 0; j < n; ++j) {
+      if (expected[j] == kind) {
+        seen = true;
+        break;
+      }
+    }
+    if (!seen)
+      expected[n++] = kind;
+  }
 
   auto expects = [&](symbol_kind_type kind) -> bool {
     for (int i = 0; i < n; ++i)
@@ -997,6 +1039,7 @@ void parser::report_syntax_error(const context& ctx) const {
     case symbol_kind::S_IDENTIFIER:
     case symbol_kind::S_NEW:
     case symbol_kind::S_THIS:
+    case symbol_kind::S_SUPERKW:
     case symbol_kind::S_SUBTRACTION:
     case symbol_kind::S_ADDITION:
     case symbol_kind::S_LEFTPAREN:
@@ -1263,7 +1306,18 @@ void parser::report_syntax_error(const context& ctx) const {
 
   // --- Two expected tokens: '(' or '[' after new ---
   if (n == 2 && expects(symbol_kind::S_LEFTPAREN) && expects(symbol_kind::S_LEFTBRACKET)) {
-    report("Expected '(' or '[' after type name in 'new' expression.");
+    // TDParser consumes a postfix '[]' as part of the type name before checking
+    // for '(' or '['; align the reported location with the following token.
+    size_t errorLine = line;
+    size_t errorColumn = column;
+    if (lookahead == symbol_kind::S_ARRAY_SUFFIX &&
+        lookaheadIdx + 1 < buParser.tokenCount()) {
+      const auto &nextToken = buParser.tokenAt(lookaheadIdx + 1);
+      errorLine = static_cast<size_t>(nextToken.line);
+      errorColumn = static_cast<size_t>(nextToken.column);
+    }
+    buParser.reportError(errorLine, errorColumn,
+                         "Expected '(' or '[' after type name in 'new' expression.");
     return;
   }
 

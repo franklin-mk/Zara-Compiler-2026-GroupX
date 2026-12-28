@@ -817,6 +817,41 @@ eliminateDead(const std::vector<IRInstruction> &code,
     }
   }
 
+  // Non-temp variables whose value comes from an observable operation (a call,
+  // array/member read, allocation) are part of the VM's final state even when
+  // no TAC instruction reads them afterwards.
+  NameSet stateDerived;
+  for (int i = 0; i < n; ++i) {
+    const auto &ins = code[i];
+    if (!definesValue(ins)) {
+      continue;
+    }
+    const bool readsState =
+        ins.op == "CALL" || ins.op == "INDEX_LOAD" || ins.op == "MEMBER_LOAD" ||
+        ins.op == "NEW_OBJ" || ins.op == "NEW_ARR" ||
+        isInitializerList(ins.arg1);
+    if (readsState) {
+      stateDerived.insert(ins.result);
+    }
+  }
+  bool propagated = true;
+  while (propagated) {
+    propagated = false;
+    for (int i = 0; i < n; ++i) {
+      const auto &ins = code[i];
+      if (!definesValue(ins) || stateDerived.contains(ins.result)) {
+        continue;
+      }
+      for (const auto &name : uses[i]) {
+        if (stateDerived.contains(name)) {
+          stateDerived.insert(ins.result);
+          propagated = true;
+          break;
+        }
+      }
+    }
+  }
+
   std::vector<IRInstruction> out;
   out.reserve(code.size());
   for (int i = 0; i < n; ++i) {
@@ -826,8 +861,10 @@ eliminateDead(const std::vector<IRInstruction> &code,
     // Never delete a division: even a dead one may throw on division by zero.
     const bool removablePure = pureAssignment || ins.op == "UNARY" ||
                                (isBinaryOp(ins.op) && ins.op != "/");
+    const bool observableGlobal =
+        !isTemp(ins.result) && stateDerived.contains(ins.result);
     if (removablePure && definesValue(ins) &&
-        !liveOut[i].contains(ins.result)) {
+        !liveOut[i].contains(ins.result) && !observableGlobal) {
       ++stats.eliminated;
       continue;
     }

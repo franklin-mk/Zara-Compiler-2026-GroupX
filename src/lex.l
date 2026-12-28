@@ -75,6 +75,7 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 "new"           { addToken(TokenType::NEW); return 1; }
 "extends"       { addToken(TokenType::EXTENDS); return 1; }
 "this"          { addToken(TokenType::THIS); return 1; }
+"super"         { addToken(TokenType::SUPERKW); return 1; }
 
   /* =========================================
      MULTI-CHARACTER AND SINGLE-CHARACTER OPERATORS
@@ -112,6 +113,7 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 "{"             { addToken(TokenType::LEFTBRACE); return 1; }
 "}"             { addToken(TokenType::RIGHTBRACE); return 1; }
 
+"[]"            { addToken(TokenType::ARRAY_SUFFIX); return 1; }
 "["             { addToken(TokenType::LEFTBRACKET); return 1; }
 "]"             { addToken(TokenType::RIGHTBRACKET); return 1; }
 

@@ -1,3 +1,4 @@
+#include <cstdio>
 
 #include "TDParser.hpp"
 
@@ -281,7 +282,9 @@ bool TDParser::isAssignableTarget(const Expr *expression) const {
 }
 
 bool TDParser::isCallableExpression(const Expr *expression) const {
-  return isPostfixChainBase(expression);
+  return isPostfixChainBase(expression) ||
+         (expression != nullptr &&
+          std::holds_alternative<SuperExpr>(expression->node));
 }
 
 bool TDParser::isIndexableExpression(const Expr *expression) const {
@@ -298,14 +301,19 @@ bool TDParser::supportsMemberAccess(const Expr *expression) const {
 }
 
 std::optional<std::string> TDParser::parseTypeName() {
+  std::string base;
   if (isTypeKeyword(peekToken().type)) {
-    return std::string(typeKeywordToString(advanceToken().type));
+    base = std::string(typeKeywordToString(advanceToken().type));
+  } else if (checkToken(TokenType::IDENTIFIER)) {
+    base = resolveTokenLexeme(advanceToken());
+  } else {
+    reportError(peekToken(), "Expected type name.");
+    return std::nullopt;
   }
-  if (checkToken(TokenType::IDENTIFIER)) {
-    return resolveTokenLexeme(advanceToken());
+  if (matchToken(TokenType::ARRAY_SUFFIX)) {
+    base += "[]";
   }
-  reportError(peekToken(), "Expected type name.");
-  return std::nullopt;
+  return base;
 }
 
 ProgramPtr TDParser::parse() {
@@ -327,6 +335,7 @@ ProgramPtr TDParser::parse() {
   }
 
   if (!errors_.empty()) {
+    for (auto &e : errors_) fprintf(stderr, "TDERR: %zu:%zu %s\n", e.line, e.column, e.message.c_str());
     return nullptr;
   }
 
@@ -938,6 +947,11 @@ ExprPtr TDParser::parsePrimary() {
   if (matchToken(TokenType::THIS)) {
     const Token &thisToken = previousToken();
     return makeExpression<ThisExpr>(thisToken.line, thisToken.column);
+  }
+
+  if (matchToken(TokenType::SUPERKW)) {
+    const Token &superToken = previousToken();
+    return makeExpression<SuperExpr>(superToken.line, superToken.column);
   }
 
   if (matchToken(TokenType::LEFTPAREN)) {
