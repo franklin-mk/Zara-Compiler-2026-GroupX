@@ -284,14 +284,114 @@ TACInterpreter::parseParamNames(const std::string &signature) {
   std::istringstream iss(signature.substr(open + 1, close - open - 1));
   std::string item;
   while (std::getline(iss, item, ',')) {
-    const auto lastSpace = item.find_last_of(" \t");
+    const auto first = item.find_first_not_of(" \t");
+    const auto last = item.find_last_not_of(" \t");
+    if (first == std::string::npos) {
+      continue;
+    }
+    const std::string trimmed = item.substr(first, last - first + 1);
+    const auto lastSpace = trimmed.find_last_of(" \t");
     if (lastSpace != std::string::npos) {
-      names.push_back(item.substr(lastSpace + 1));
-    } else if (!item.empty()) {
-      names.push_back(item);
+      names.push_back(trimmed.substr(lastSpace + 1));
+    } else {
+      names.push_back(trimmed);
     }
   }
   return names;
+}
+
+namespace {
+
+std::vector<std::string> parseParamTypes(const std::string &signature) {
+  std::vector<std::string> types;
+  const auto open = signature.find('(');
+  const auto close = signature.find(')');
+  if (open == std::string::npos || close == std::string::npos ||
+      close <= open + 1) {
+    return types;
+  }
+  std::istringstream iss(signature.substr(open + 1, close - open - 1));
+  std::string item;
+  while (std::getline(iss, item, ',')) {
+    const auto first = item.find_first_not_of(" \t");
+    const auto last = item.find_last_not_of(" \t");
+    if (first == std::string::npos) {
+      continue;
+    }
+    const std::string trimmed = item.substr(first, last - first + 1);
+    const auto lastSpace = trimmed.find_last_of(" \t");
+    if (lastSpace != std::string::npos) {
+      types.push_back(trimmed.substr(0, lastSpace));
+    } else {
+      types.push_back(trimmed);
+    }
+  }
+  return types;
+}
+
+} // namespace
+
+std::string TACInterpreter::findOverload(const std::string &className,
+                                         const std::string &baseName,
+                                         const std::vector<Value> &args) const {
+  const std::string prefix = className + "." + baseName;
+  const auto argCost = [&](const std::string &paramType,
+                           const Value &arg) -> int {
+    if (std::holds_alternative<int64_t>(arg)) {
+      if (paramType == "int") return 0;
+      if (paramType == "float") return 2;
+      return -1;
+    }
+    if (std::holds_alternative<double>(arg)) {
+      return paramType == "float" ? 0 : -1;
+    }
+    if (std::holds_alternative<bool>(arg)) {
+      return paramType == "bool" ? 0 : -1;
+    }
+    const std::string handle = std::get<std::string>(arg);
+    if (const auto obj = objects_.find(handle); obj != objects_.end()) {
+      if (paramType == "stack" && obj->second.className == "stack") return 0;
+      if (paramType == obj->second.className) return 0;
+      std::string current = obj->second.className;
+      for (std::size_t step = 1; step <= classParents_.size(); ++step) {
+        const auto parent = classParents_.find(current);
+        if (parent == classParents_.end()) break;
+        current = parent->second;
+        if (paramType == current) return static_cast<int>(step);
+      }
+      return -1;
+    }
+    if (arrays_.contains(handle)) {
+      if (paramType == "array" || paramType.ends_with("[]")) return 1;
+      return -1;
+    }
+    return paramType == "string" ? 0 : -1;
+  };
+
+  const FunctionInfo *best = nullptr;
+  int bestCost = -1;
+  for (const auto &[name, info] : functions_) {
+    if (!name.starts_with(prefix)) continue;
+    if (name.size() > prefix.size() && name[prefix.size()] != '$') continue;
+    if (info.params.size() != args.size()) continue;
+    int cost = 0;
+    bool viable = true;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+      const int c = i < info.paramTypes.size()
+                        ? argCost(info.paramTypes[i], args[i])
+                        : 0;
+      if (c < 0) {
+        viable = false;
+        break;
+      }
+      cost += c;
+    }
+    if (viable && (!best || cost < bestCost)) {
+      best = &info;
+      bestCost = cost;
+    }
+  }
+  return best ? best->name : std::string{};
 }
 
 std::optional<Value> TACInterpreter::execute(
@@ -308,6 +408,7 @@ std::optional<Value> TACInterpreter::execute(
     } else if (ins.op == "FUNC_BEGIN") {
       FunctionInfo info;
       info.name = parseFuncName(ins.result);
+      info.paramTypes = parseParamTypes(ins.result);
       info.params = parseParamNames(ins.result);
       info.startIp = i + 1;
       functions_[info.name] = std::move(info);
@@ -319,6 +420,26 @@ std::optional<Value> TACInterpreter::execute(
   }
 
   // Pass 2: execute top-level instructions (skipping function bodies until called)
+  const auto takeArgs = [&](std::size_t argc) -> std::vector<Value> {
+    std::vector<Value> args;
+    if (paramQueue_.size() >= argc) {
+      args.assign(paramQueue_.end() - static_cast<std::ptrdiff_t>(argc),
+                  paramQueue_.end());
+      paramQueue_.resize(paramQueue_.size() - argc);
+    }
+    return args;
+  };
+  const auto bindParam = [&](CallFrame &frame, const std::string &paramName,
+                             const Value &arg) {
+    if (const auto *s = std::get_if<std::string>(&arg);
+        s && arrays_.contains(*s)) {
+      arrays_[paramName] = arrays_.at(*s);
+      frame.locals[paramName] = paramName;
+    } else {
+      frame.locals[paramName] = arg;
+    }
+  };
+
   std::optional<Value> lastReturn;
   std::size_t ip = 0;
   while (ip < code.size()) {
@@ -384,14 +505,17 @@ std::optional<Value> TACInterpreter::execute(
             elems.push_back(resolveValue(item.substr(first, last - first + 1)));
           }
         }
-        arrays_[ins.result] = std::move(elems);
+        arrays_[ins.result] =
+            std::make_shared<std::vector<Value>>(std::move(elems));
         setValue(ins.result, ins.result);
       } else {
         const Value v = resolveValue(ins.arg1);
         setValue(ins.result, v);
         if (const auto *s = std::get_if<std::string>(&v)) {
           if (arrays_.contains(*s)) {
-            arrays_[ins.result] = arrays_.at(*s);
+            arrays_[ins.result] =
+                std::make_shared<std::vector<Value>>(*arrays_.at(*s));
+            setValue(ins.result, ins.result);
           }
         }
       }
@@ -410,12 +534,7 @@ std::optional<Value> TACInterpreter::execute(
     }
     if (ins.op == "CALL") {
       const std::size_t argc = static_cast<std::size_t>(std::stoul(ins.arg2));
-      std::vector<Value> args;
-      if (paramQueue_.size() >= argc) {
-        args.assign(paramQueue_.end() - static_cast<std::ptrdiff_t>(argc),
-                    paramQueue_.end());
-        paramQueue_.resize(paramQueue_.size() - argc);
-      }
+      std::vector<Value> args = takeArgs(argc);
       std::string funcName = ins.arg1;
       std::string thisObject;
       if (const auto ref = memberRefs_.find(ins.arg1);
@@ -425,12 +544,63 @@ std::optional<Value> TACInterpreter::execute(
           throw std::runtime_error("TACInterpreter: unknown object '" +
                                    ref->second.objectId + "'");
         }
+        const std::string &member = ref->second.member;
+        if (obj->second.className == "stack") {
+          if (member == "push") {
+            if (args.size() != 1) {
+              throw std::runtime_error(
+                  "TACInterpreter: stack push expects 1 argument");
+            }
+            obj->second.elements.push_back(args[0]);
+            setValue(ins.result, int64_t{0});
+          } else if (member == "pop" || member == "top") {
+            if (!args.empty()) {
+              throw std::runtime_error("TACInterpreter: stack " + member +
+                                       " expects 0 arguments");
+            }
+            if (obj->second.elements.empty()) {
+              throw std::runtime_error("TACInterpreter: pop from empty stack");
+            }
+            const Value top = obj->second.elements.back();
+            if (member == "pop") {
+              obj->second.elements.pop_back();
+            }
+            setValue(ins.result, top);
+          } else if (member == "size") {
+            if (!args.empty()) {
+              throw std::runtime_error(
+                  "TACInterpreter: stack size expects 0 arguments");
+            }
+            setValue(ins.result,
+                     static_cast<int64_t>(obj->second.elements.size()));
+          } else {
+            throw std::runtime_error("TACInterpreter: unknown stack method '" +
+                                     member + "'");
+          }
+          ++ip;
+          continue;
+        }
         thisObject = ref->second.objectId;
-        funcName = findMethod(obj->second.className, ref->second.member);
+        funcName = findMethod(obj->second.className, member);
+        if (funcName.empty()) {
+          const auto dollar = member.rfind('$');
+          if (dollar != std::string::npos) {
+            funcName = findOverload(obj->second.className,
+                                    member.substr(0, dollar), args);
+          }
+        }
         if (funcName.empty()) {
           throw std::runtime_error("TACInterpreter: unknown method '" +
-                                   ref->second.member + "' on class '" +
+                                   member + "' on class '" +
                                    obj->second.className + "'");
+        }
+      } else if (!callStack_.empty() &&
+                 funcName.find(".init") != std::string::npos &&
+                 callStack_.back().locals.contains("this")) {
+        thisObject = std::get<std::string>(callStack_.back().locals.at("this"));
+        if (!functions_.contains(funcName)) {
+          const auto dot = funcName.rfind('.');
+          funcName = findOverload(funcName.substr(0, dot), "init", args);
         }
       }
       auto it = functions_.find(funcName);
@@ -446,7 +616,7 @@ std::optional<Value> TACInterpreter::execute(
       }
       for (std::size_t p = 0; p < it->second.params.size() && p < args.size();
            ++p) {
-        frame.locals[it->second.params[p]] = args[p];
+        bindParam(frame, it->second.params[p], args[p]);
       }
       callStack_.push_back(std::move(frame));
       ip = it->second.startIp;
@@ -470,7 +640,8 @@ std::optional<Value> TACInterpreter::execute(
     if (ins.op == "NEW_ARR") {
       const std::size_t sz =
           static_cast<std::size_t>(std::get<int64_t>(resolveValue(ins.arg2)));
-      arrays_[ins.result] = std::vector<Value>(sz, int64_t{0});
+      arrays_[ins.result] =
+          std::make_shared<std::vector<Value>>(sz, int64_t{0});
       setValue(ins.result, ins.result);
       ++ip;
       continue;
@@ -478,14 +649,14 @@ std::optional<Value> TACInterpreter::execute(
     if (ins.op == "INDEX_LOAD") {
       const auto idx =
           static_cast<std::size_t>(std::get<int64_t>(resolveValue(ins.arg2)));
-      setValue(ins.result, arrays_.at(ins.arg1).at(idx));
+      setValue(ins.result, arrays_.at(ins.arg1)->at(idx));
       ++ip;
       continue;
     }
     if (ins.op == "INDEX_STORE") {
       const auto idx =
           static_cast<std::size_t>(std::get<int64_t>(resolveValue(ins.arg2)));
-      arrays_.at(ins.arg1).at(idx) = resolveValue(ins.result);
+      arrays_.at(ins.arg1)->at(idx) = resolveValue(ins.result);
       ++ip;
       continue;
     }
@@ -497,25 +668,20 @@ std::optional<Value> TACInterpreter::execute(
       setValue(ins.result, objId);
 
       const std::size_t argc = static_cast<std::size_t>(std::stoul(ins.arg2));
-      std::vector<Value> args;
-      if (paramQueue_.size() >= argc) {
-        args.assign(paramQueue_.end() - static_cast<std::ptrdiff_t>(argc),
-                    paramQueue_.end());
-        paramQueue_.resize(paramQueue_.size() - argc);
-      }
-      // A `new Class(args)` expression invokes `<Class>.init` when declared
-      // with a matching arity; otherwise constructor arguments are ignored.
-      if (argc > 0) {
-        const std::string ctor = findMethod(ins.arg1, "init");
-        if (!ctor.empty() && functions_.at(ctor).params.size() == argc) {
+      std::vector<Value> args = takeArgs(argc);
+      if (ins.arg1 != "stack") {
+        const std::string ctor = findOverload(ins.arg1, "init", args);
+        if (!ctor.empty()) {
           CallFrame frame;
           frame.returnIp = ip + 1;
           frame.locals["this"] = objId;
-          for (std::size_t p = 0; p < argc; ++p) {
-            frame.locals[functions_.at(ctor).params[p]] = args[p];
+          const auto &info = functions_.at(ctor);
+          for (std::size_t p = 0; p < info.params.size() && p < args.size();
+               ++p) {
+            bindParam(frame, info.params[p], args[p]);
           }
           callStack_.push_back(std::move(frame));
-          ip = functions_.at(ctor).startIp;
+          ip = info.startIp;
           continue;
         }
       }

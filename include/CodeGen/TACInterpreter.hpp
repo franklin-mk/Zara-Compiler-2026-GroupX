@@ -2,6 +2,7 @@
 #define TAC_INTERPRETER_HPP
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -36,6 +37,7 @@ public:
 private:
   struct FunctionInfo {
     std::string name;
+    std::vector<std::string> paramTypes;
     std::vector<std::string> params;
     std::size_t startIp{0};
     std::size_t endIp{0};
@@ -50,6 +52,7 @@ private:
   struct ObjectInfo {
     std::string className;
     std::unordered_map<std::string, Value> fields;
+    std::vector<Value> elements; // stack storage for built-in stack objects
   };
 
   // Provenance of a MEMBER_LOAD result temp: "obj.method(args)" emits
@@ -61,6 +64,9 @@ private:
 
   [[nodiscard]] std::string findMethod(const std::string &className,
                                        const std::string &method) const;
+  [[nodiscard]] std::string
+  findOverload(const std::string &className, const std::string &baseName,
+               const std::vector<Value> &args) const;
   [[nodiscard]] Value resolveValue(const std::string &operand) const;
   void setValue(const std::string &name, const Value &val);
 
@@ -77,7 +83,7 @@ private:
   std::unordered_map<std::string, Value> globals_;
   std::unordered_map<std::string, FunctionInfo> functions_;
   std::unordered_map<std::string, std::size_t> labels_;
-  std::unordered_map<std::string, std::vector<Value>> arrays_;
+  std::unordered_map<std::string, std::shared_ptr<std::vector<Value>>> arrays_;
   std::unordered_map<std::string, ObjectInfo> objects_;
   std::unordered_map<std::string, MemberRef> memberRefs_;
   std::unordered_map<std::string, std::string> classParents_;
