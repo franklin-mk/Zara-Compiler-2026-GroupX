@@ -271,6 +271,29 @@ TEST(ExpressionAnalyzerTests, NewArraySizeMustBeInt) {
   EXPECT_EQ(analyzer.errors()[0].message, "Array size must be 'int', got 'string'.");
 }
 
+TEST(ExpressionAnalyzerTests, TopLevelReturnMustBeInteger) {
+  auto analyzer = analyzeSource(R"(
+    string s = "hi";
+    return s;
+  )");
+  ASSERT_FALSE(analyzer.errors().empty());
+  EXPECT_EQ(analyzer.errors()[0].message,
+            "Top-level return must be an integer, got 'string'.");
+
+  auto analyzer2 = analyzeSource(R"(
+    array a = {1, 2, 3};
+    return a;
+  )");
+  ASSERT_FALSE(analyzer2.errors().empty());
+  EXPECT_EQ(analyzer2.errors()[0].message,
+            "Top-level return must be an integer, got 'int[]'.");
+
+  auto analyzer3 = analyzeSource(R"(
+    return 42;
+  )");
+  EXPECT_FALSE(analyzer3.hasErrors());
+}
+
 TEST(ExpressionAnalyzerTests, NestedArithmeticIsTyped) {
   auto analyzer = analyzeSource(R"(
     function int main() {
