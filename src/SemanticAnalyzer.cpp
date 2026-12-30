@@ -819,8 +819,17 @@ void StatementAnalyzer::operator()(const zara::ast::ReturnStmt &node) const {
   if (!currentReturnType.has_value()) {
     // A return statement in the global scope is allowed: it terminates
     // execution of the program and provides the program's return value.
-    if (node.value)
-      (void)ExpressionAnalyzer::analyzeExpr(context_, *node.value);
+    // The top-level return value must be an integer.
+    if (node.value) {
+      Type ret = ExpressionAnalyzer::analyzeExpr(context_, *node.value);
+      if (!ret.isUnknown() && ret.kind != TypeKind::Int &&
+          ret.kind != TypeKind::Float && ret.kind != TypeKind::Bool) {
+        context_.report(
+            node.value->line, node.value->column,
+            std::format("Top-level return must be an integer, got '{}'.",
+                        typeToString(ret)));
+      }
+    }
     return;
   }
   if (!node.value) {
