@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <meta>
@@ -8,10 +9,24 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
+
+#ifndef ZARA_AS_EXECUTABLE
+#define ZARA_AS_EXECUTABLE "as"
+#endif
+
+#ifndef ZARA_LD_EXECUTABLE
+#define ZARA_LD_EXECUTABLE "ld"
+#endif
 
 #include "BUParser.hpp"
 #include "CodeGen/TACInterpreter.hpp"
+#include "CodeGen/X86Generator.hpp"
 #include "LexemeToSymbolTable.hpp"
 #include "Lexer.hpp"
 #include "Opt/TACOptimizer.hpp"
@@ -33,8 +48,18 @@ struct CliOptions {
   ParserChoice parserChoice = ParserChoice::BottomUp;
   bool runInterpreter = false;
   bool optimize = false;
+  bool emitAssembly = false;
+  bool showHelp = false;
+  std::filesystem::path outputPath;
   std::vector<std::filesystem::path> inputFiles;
 };
+
+constexpr std::string_view kUsage =
+    "Usage: zara_compiler [--parser=td|--parser=bu] [--run] [--optimize] "
+    "[-o output] [-S|--emit-asm] [file1.zara ...]\n"
+    "  -o, --output <path>  Build a native x86-64 executable at <path> using "
+    "as and ld (or write assembly there with -S)\n"
+    "  -S, --emit-asm       Emit x86-64 assembly without assembling or linking";
 
 [[nodiscard]] std::optional<CliOptions>
 parseCliOptions(int argumentCount, char *argumentValues[]) {
@@ -49,22 +74,99 @@ parseCliOptions(int argumentCount, char *argumentValues[]) {
       options.runInterpreter = true;
     } else if (argument == "--optimize") {
       options.optimize = true;
+    } else if (argument == "-S" || argument == "--emit-asm") {
+      options.emitAssembly = true;
+    } else if (argument == "-o" || argument == "--output") {
+      if (argumentIndex + 1 >= argumentCount) {
+        std::println(stderr, "Option {} requires a file path.\n{}", argument,
+                     kUsage);
+        return std::nullopt;
+      }
+      options.outputPath = argumentValues[++argumentIndex];
+    } else if (argument.starts_with("--output=")) {
+      options.outputPath = std::string(argument.substr(9));
+      if (options.outputPath.empty()) {
+        std::println(stderr, "Option --output requires a non-empty path.\n{}",
+                     kUsage);
+        return std::nullopt;
+      }
     } else if (argument == "--help" || argument == "-h") {
-      std::println("Usage: zara_compiler [--parser=td|--parser=bu] [--run] "
-                   "[--optimize] [file1.zara ...]");
-      return std::nullopt;
+      std::println("{}", kUsage);
+      options.showHelp = true;
+      return options;
     } else if (argument.starts_with('-')) {
-      std::println(stderr,
-                   "Unknown option: {}. Usage: zara_compiler "
-                   "[--parser=td|--parser=bu] [--run] [--optimize] "
-                   "[file1.zara ...]",
-                   argument);
+      std::println(stderr, "Unknown option: {}.\n{}", argument, kUsage);
       return std::nullopt;
     } else {
       options.inputFiles.emplace_back(argument);
     }
   }
   return options;
+}
+
+[[nodiscard]] std::string shellQuote(const std::string &text) {
+  std::string out = "'";
+  for (const char c : text) {
+    if (c == '\'') {
+      out += "'\\''";
+    } else {
+      out += c;
+    }
+  }
+  out += "'";
+  return out;
+}
+
+[[nodiscard]] bool commandSucceeded(int status) {
+  if (status == -1) {
+    return false;
+  }
+#ifdef _WIN32
+  return status == 0;
+#else
+  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+#endif
+}
+
+[[nodiscard]] bool writeTextFile(const std::filesystem::path &path,
+                                 const std::string &contents) {
+  std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+  if (!stream) {
+    return false;
+  }
+  stream << contents;
+  stream.close();
+  return stream.good();
+}
+
+// Assembles `asmPath` with `as -march=nocona` and links a standalone executable
+// with `ld -m elf_x86_64` into `outputPath` via std::system.
+[[nodiscard]] bool assembleAndLink(const std::filesystem::path &asmPath,
+                                   const std::filesystem::path &objPath,
+                                   const std::filesystem::path &outputPath) {
+  const std::string asCommand =
+      shellQuote(ZARA_AS_EXECUTABLE) + " -march=nocona -o " +
+      shellQuote(objPath.string()) + " " + shellQuote(asmPath.string());
+  const int asStatus = std::system(asCommand.c_str());
+  if (!commandSucceeded(asStatus)) {
+    std::println(stderr, "Assembler failed (status {}): {}", asStatus,
+                 asCommand);
+    return false;
+  }
+
+  const std::string ldCommand =
+      shellQuote(ZARA_LD_EXECUTABLE) +
+      " -m elf_x86_64 -o " + shellQuote(outputPath.string()) + " " +
+      shellQuote(objPath.string());
+  const int ldStatus = std::system(ldCommand.c_str());
+  if (!commandSucceeded(ldStatus)) {
+    std::println(stderr, "Linker failed (status {}): {}", ldStatus, ldCommand);
+    return false;
+  }
+
+  std::error_code ec;
+  std::filesystem::remove(objPath, ec);
+  return true;
 }
 
 template <typename Enum>
@@ -116,6 +218,15 @@ int main(int argumentCount, char *argumentValues[]) {
   const std::optional<CliOptions> options =
       parseCliOptions(argumentCount, argumentValues);
   if (!options.has_value()) {
+    return 2;
+  }
+  if (options->showHelp) {
+    return 0;
+  }
+  if (!options->outputPath.empty() && options->inputFiles.size() != 1) {
+    std::println(stderr,
+                 "Option -o/--output requires exactly one input file.\n{}",
+                 kUsage);
     return 2;
   }
 
@@ -223,6 +334,49 @@ int main(int argumentCount, char *argumentValues[]) {
           stats.instructionsBefore, stats.instructionsAfter, stats.folded,
           stats.eliminated, stats.hoisted);
       codeToRun = optimized;
+    }
+
+    if (options->emitAssembly || !options->outputPath.empty()) {
+      const std::string assembly = zara::codegen::X86Generator::generate(
+          codeToRun, analyzer.context(), parsedProgram.get());
+      if (options->emitAssembly) {
+        const std::filesystem::path asmOut =
+            !options->outputPath.empty()
+                ? options->outputPath
+                : std::filesystem::path(filePath.stem().string() + ".s");
+        if (!writeTextFile(asmOut, assembly)) {
+          std::println(stderr, "Could not write assembly file: {}",
+                       asmOut.string());
+          anyErrors = true;
+        } else {
+          std::println("Wrote assembly: {}", asmOut.string());
+        }
+        continue;
+      }
+
+      std::filesystem::path asmPath = options->outputPath;
+      asmPath += ".s";
+      std::filesystem::path objPath = options->outputPath;
+      objPath += ".o";
+      if (!writeTextFile(asmPath, assembly)) {
+        std::println(stderr, "Could not write assembly file: {}",
+                     asmPath.string());
+        anyErrors = true;
+        continue;
+      }
+      if (!assembleAndLink(asmPath, objPath, options->outputPath)) {
+        std::println(stderr,
+                     "Native build failed for {}; kept intermediate files {} "
+                     "and {}",
+                     filePath.string(), asmPath.string(), objPath.string());
+        anyErrors = true;
+        continue;
+      }
+      std::error_code ec;
+      std::filesystem::remove(asmPath, ec);
+      std::println("Wrote native executable: {}",
+                   options->outputPath.string());
+      continue;
     }
 
     if (options->runInterpreter) {

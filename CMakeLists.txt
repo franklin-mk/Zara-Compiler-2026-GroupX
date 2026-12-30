@@ -47,6 +47,26 @@ flex_target(ZaraLexer
   "${CMAKE_CURRENT_BINARY_DIR}/lex.yy.cc"
 )
 
+# Native x86-64 backend toolchain: GNU assembler (as) and linker (ld)
+find_program(ZARA_AS_EXECUTABLE NAMES as)
+if(NOT ZARA_AS_EXECUTABLE)
+  message(FATAL_ERROR
+    "GNU assembler ('as') is required for x86-64 native code generation. "
+    "Install binutils or put 'as' on PATH."
+  )
+endif()
+
+find_program(ZARA_LD_EXECUTABLE NAMES ld)
+if(NOT ZARA_LD_EXECUTABLE)
+  message(FATAL_ERROR
+    "GNU linker ('ld') is required for x86-64 native code generation. "
+    "Install binutils or put 'ld' on PATH."
+  )
+endif()
+
+message(STATUS "Found assembler: ${ZARA_AS_EXECUTABLE}")
+message(STATUS "Found linker: ${ZARA_LD_EXECUTABLE}")
+
 # GNU Bison bottom-up parser generation
 find_package(BISON REQUIRED)
 bison_target(ZaraBison
@@ -84,6 +104,10 @@ target_include_directories(zara_compiler_lib PUBLIC
 if(FLEX_INCLUDE_DIRS)
   target_include_directories(zara_compiler_lib PUBLIC ${FLEX_INCLUDE_DIRS})
 endif()
+target_compile_definitions(zara_compiler_lib PUBLIC
+  ZARA_AS_EXECUTABLE="${ZARA_AS_EXECUTABLE}"
+  ZARA_LD_EXECUTABLE="${ZARA_LD_EXECUTABLE}"
+)
 zara_set_warning_options(zara_compiler_lib PRIVATE)
 
 # Main executable (if src/main.cpp is present)
@@ -116,6 +140,12 @@ if(ZARA_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
       )
       target_link_libraries(zara_tests PRIVATE zara_compiler_lib GTest::gtest_main)
+      if(TARGET zara_compiler)
+        target_compile_definitions(zara_tests PRIVATE
+          ZARA_COMPILER_EXECUTABLE="$<TARGET_FILE:zara_compiler>"
+        )
+        add_dependencies(zara_tests zara_compiler)
+      endif()
       zara_set_warning_options(zara_tests PRIVATE)
       gtest_discover_tests(zara_tests DISCOVERY_MODE PRE_TEST)
     else()
