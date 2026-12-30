@@ -15,10 +15,7 @@ inline constexpr std::array shouldAddLexemesToSymbolTable{
     TokenType::IDENTIFIER,
 };
 
-[[nodiscard]] constexpr bool storesLexemeInSymbolTable(TokenType type) noexcept {
-  return std::ranges::find(shouldAddLexemesToSymbolTable, type) !=
-         shouldAddLexemesToSymbolTable.end();
-}
+[[nodiscard]] bool storesLexemeInSymbolTable(TokenType type) noexcept;
 
 } // namespace LST
 
