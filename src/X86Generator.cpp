@@ -690,7 +690,19 @@ private:
     }
   }
 
-  void emitTopLevel(const IRInstruction &ins) {
+  static std::string tacLabelAsm(const std::string &name) {
+    return ".L" + name;
+  }
+
+  void emitBranchIf(const IRInstruction &ins, bool jumpOnTrue) {
+    loadOperand(ins.arg1, "rax", "rdx");
+    emitTruthy();
+    emit("test rdx, rdx");
+    emit(std::string(jumpOnTrue ? "jne " : "je ") + tacLabelAsm(ins.result));
+  }
+
+  // Lowers straight-line and branch instructions shared by _start and functions.
+  void emitInstruction(const IRInstruction &ins) {
     if (ins.op == "ASSIGN") {
       const SlotRef dest = slotFor(ins.result);
       loadOperand(ins.arg1, "rax", "rdx");
@@ -706,10 +718,24 @@ private:
     } else if (ins.op == "<" || ins.op == "<=" || ins.op == ">" ||
                ins.op == ">=" || ins.op == "==" || ins.op == "!=") {
       emitComparison(ins);
-    } else if (ins.op == "RETURN") {
-      emitTopReturn(ins);
+    } else if (ins.op == "LABEL") {
+      emitLabel(tacLabelAsm(ins.result));
+    } else if (ins.op == "GOTO") {
+      emit("jmp " + tacLabelAsm(ins.result));
+    } else if (ins.op == "IF_FALSE") {
+      emitBranchIf(ins, false);
+    } else if (ins.op == "IF_TRUE") {
+      emitBranchIf(ins, true);
     }
     (void)context_;
+  }
+
+  void emitTopLevel(const IRInstruction &ins) {
+    if (ins.op == "RETURN") {
+      emitTopReturn(ins);
+      return;
+    }
+    emitInstruction(ins);
   }
 };
 
