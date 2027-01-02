@@ -822,8 +822,7 @@ void StatementAnalyzer::operator()(const zara::ast::ReturnStmt &node) const {
     // The top-level return value must be an integer.
     if (node.value) {
       Type ret = ExpressionAnalyzer::analyzeExpr(context_, *node.value);
-      if (!ret.isUnknown() && ret.kind != TypeKind::Int &&
-          ret.kind != TypeKind::Float && ret.kind != TypeKind::Bool) {
+      if (!ret.isUnknown() && ret.kind != TypeKind::Int) {
         context_.report(
             node.value->line, node.value->column,
             std::format("Top-level return must be an integer, got '{}'.",

@@ -289,9 +289,23 @@ TEST(ExpressionAnalyzerTests, TopLevelReturnMustBeInteger) {
             "Top-level return must be an integer, got 'int[]'.");
 
   auto analyzer3 = analyzeSource(R"(
+    return 3.14;
+  )");
+  ASSERT_FALSE(analyzer3.errors().empty());
+  EXPECT_EQ(analyzer3.errors()[0].message,
+            "Top-level return must be an integer, got 'float'.");
+
+  auto analyzer4 = analyzeSource(R"(
+    return true;
+  )");
+  ASSERT_FALSE(analyzer4.errors().empty());
+  EXPECT_EQ(analyzer4.errors()[0].message,
+            "Top-level return must be an integer, got 'bool'.");
+
+  auto analyzer5 = analyzeSource(R"(
     return 42;
   )");
-  EXPECT_FALSE(analyzer3.hasErrors());
+  EXPECT_FALSE(analyzer5.hasErrors());
 }
 
 TEST(ExpressionAnalyzerTests, NestedArithmeticIsTyped) {
