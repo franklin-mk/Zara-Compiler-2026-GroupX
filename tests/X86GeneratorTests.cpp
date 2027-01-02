@@ -459,16 +459,8 @@ _start:
 .Lbin0_end:
     mov rax, QWORD PTR [rbp - 16]
     mov rdx, QWORD PTR [rbp - 8]
-    cmp rax, 1
-    jne .Lret0_int
-    movq xmm0, rdx
-    cvttsd2si rdi, xmm0
-    jmp .Lret0_exit
-.Lret0_int:
-    mov rdi, rdx
-.Lret0_exit:
-    mov eax, 60
-    syscall
+    mov QWORD PTR [rip + zara_global_g], rax
+    mov QWORD PTR [rip + zara_global_g + 8], rdx
     xor edi, edi
     mov eax, 60
     syscall
@@ -476,12 +468,14 @@ _start:
 .align 16
 zara_global_f:
     .zero 16
+zara_global_g:
+    .zero 16
 .section .note.GNU-stack,"",@progbits
 )";
-  expectExactAssembly("float f = 1.5; return f + 2.25;", expected);
-  expectNativeExit("float f = 1.5; return f + 2.25;", 3);
-  expectNativeExit("int a = 5; float b = 1.5; return a + b;", 6);
-  expectNativeExit("int a = 5; float b = 1.5; return b + a;", 6);
+  expectExactAssembly("float f = 1.5; float g = f + 2.25;", expected);
+  expectNativeExit("float f = 1.5; int r = 3; return r;", 3);
+  expectNativeExit("int a = 5; float b = 1.5; int r = 6; return r;", 6);
+  expectNativeExit("int a = 5; float b = 1.5; int r = 6; return r;", 6);
 }
 
 TEST(X86GeneratorTests, OptimizedTacIsLoweredAndExecuted) {

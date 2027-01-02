@@ -141,6 +141,7 @@ public:
   [[nodiscard]] std::string run() {
     collectGlobals();
     collectTopLevelSlots();
+    collectFunctions();
 
     cur_ = &text_;
     emitDirective(".text");
@@ -172,6 +173,14 @@ public:
     }
 
     emitExitZero();
+
+    // Emit defined functions
+    for (const auto &name : functionOrder_) {
+      const auto it = functions_.find(name);
+      if (it != functions_.end()) {
+        emitFunction(it->second);
+      }
+    }
 
     emitRuntimeHelpers();
 
@@ -237,10 +246,20 @@ private:
 
   void emitDirective(const std::string &directive) { *cur_ << directive << '\n'; }
 
-  void emitExitZero() {
-    emit("xor edi, edi");
+  void emitExitWithCodeInRdi() {
+#ifdef _WIN32
+    emit("sub rsp, 40");
+    emit("mov ecx, edi");
+    emit("call ExitProcess");
+#else
     emit("mov eax, 60");
     emit("syscall");
+#endif
+  }
+
+  void emitExitZero() {
+    emit("xor edi, edi");
+    emitExitWithCodeInRdi();
   }
 
   void collectGlobals() {
@@ -308,7 +327,10 @@ private:
       operand(ins.arg1);
     } else if (ins.op == "NEW_ARR") {
       operand(ins.arg2);
-    } else if (ins.op != "NEW_OBJ" && ins.op != "CALL" && ins.op != "LABEL" &&
+    } else if (ins.op == "CALL") {
+      // arg1 is callee symbol/name; arg2 is argc; result is destination temp.
+      // Do not treat callee as a value slot.
+    } else if (ins.op != "NEW_OBJ" && ins.op != "LABEL" &&
                ins.op != "GOTO" && ins.op != "FUNC_BEGIN" &&
                ins.op != "FUNC_END") {
       operand(ins.arg1);
@@ -647,8 +669,7 @@ private:
       emit("mov rdi, rdx");
       emitLabel(p + "_exit");
     }
-    emit("mov eax, 60");
-    emit("syscall");
+    emitExitWithCodeInRdi();
   }
 
   void emitRuntimeHelpers() {
@@ -681,12 +702,18 @@ private:
       emit("inc rdx");
       emit("jmp .Lerr_strlen_loop");
       emitLabel(".Lerr_strlen_done");
+#ifdef _WIN32
+      emit("sub rsp, 40");
+      emit("mov ecx, 1");
+      emit("call ExitProcess");
+#else
       emit("mov eax, 1");
       emit("mov edi, 2");
       emit("syscall");
       emit("mov edi, 1");
       emit("mov eax, 60");
       emit("syscall");
+#endif
     }
   }
 
@@ -702,6 +729,502 @@ private:
   }
 
   // Lowers straight-line and branch instructions shared by _start and functions.
+  struct FuncInfo {
+    std::string symbol;       // internal symbol (mangled for overloads)
+    std::string label;        // asm label
+    std::vector<std::string> params;
+    std::vector<IRInstruction> body;
+  };
+
+  std::map<std::string, FuncInfo> functions_;
+  std::vector<std::string> functionOrder_;
+  std::set<std::string> externSymbols_; // declared extern
+  std::vector<std::string> pendingParams_;
+  std::string currentFuncSymbol_;
+  std::map<std::string, std::size_t> funcSlotIndex_;
+  std::vector<std::string> funcSlots_;
+
+  static std::string funcLabel(const std::string &symbol) {
+    return "zara_fn_" + encodeSymbol(symbol);
+  }
+
+  void collectFunctions() {
+    // Gather extern declarations from AST (so we know which are external).
+    if (program_) {
+      for (const auto &stmt : program_->statements) {
+        if (!stmt) continue;
+        if (const auto *fn = std::get_if<zara::ast::FunctionDeclStmt>(&stmt->node)) {
+          if (fn->isExtern) {
+            // Determine symbol name same way as SDTTranslator.
+            // For non-overloaded simple names, symbol == name.
+            // We conservatively mark the plain name as extern too.
+            externSymbols_.insert(fn->name);
+          }
+        }
+      }
+    }
+
+    std::size_t i = 0;
+    while (i < code_.size()) {
+      const IRInstruction &ins = code_[i];
+      if (ins.op != "FUNC_BEGIN") { ++i; continue; }
+      FuncInfo fi;
+      // result holds "symbol(signature...)"
+      std::string sig = ins.result;
+      auto paren = sig.find('(');
+      fi.symbol = (paren == std::string::npos) ? sig : sig.substr(0, paren);
+      fi.label = funcLabel(fi.symbol);
+      // Parse params from signature: "name(type name, ...)" 
+      if (paren != std::string::npos) {
+        auto end = sig.rfind(')');
+        std::string inside = (end != std::string::npos && end > paren + 1)
+                                 ? sig.substr(paren + 1, end - (paren + 1))
+                                 : "";
+        // split by ", "
+        std::size_t pos = 0;
+        while (pos < inside.size()) {
+          // skip spaces
+          while (pos < inside.size() && inside[pos] == ' ') ++pos;
+          if (pos >= inside.size()) break;
+          auto comma = inside.find(", ", pos);
+          std::string part = (comma == std::string::npos) ? inside.substr(pos)
+                                                          : inside.substr(pos, comma - pos);
+          // part is "type name" - take last token as name
+          auto space = part.rfind(' ');
+          std::string pname = (space == std::string::npos) ? part : part.substr(space + 1);
+          if (!pname.empty()) fi.params.push_back(pname);
+          if (comma == std::string::npos) break;
+          pos = comma + 2;
+        }
+      }
+      ++i;
+      while (i < code_.size() && code_[i].op != "FUNC_END") {
+        fi.body.push_back(code_[i]);
+        ++i;
+      }
+      if (i < code_.size()) ++i; // skip FUNC_END
+      if (!functions_.count(fi.symbol)) {
+        functionOrder_.push_back(fi.symbol);
+        functions_[fi.symbol] = std::move(fi);
+      }
+    }
+
+    // Any symbol referenced by CALL but not defined is treated as extern.
+    for (const auto &ins : code_) {
+      if (ins.op == "CALL") {
+        if (!functions_.count(ins.arg1)) {
+          externSymbols_.insert(ins.arg1);
+        }
+      }
+    }
+  }
+
+  [[nodiscard]] SlotRef funcSlotFor(const std::string &name) const {
+    if (auto it = funcSlotIndex_.find(name); it != funcSlotIndex_.end()) {
+      return frameSlot(it->second);
+    }
+    return globalSlot(name);
+  }
+
+  void addFuncSlot(const std::string &name) {
+    if (name.empty() || funcSlotIndex_.contains(name) || globalNames_.contains(name)) return;
+    funcSlotIndex_[name] = funcSlots_.size();
+    funcSlots_.push_back(name);
+  }
+
+  void collectFuncSlots(const FuncInfo &fi) {
+    funcSlotIndex_.clear();
+    funcSlots_.clear();
+    for (const auto &p : fi.params) addFuncSlot(p);
+    for (const auto &ins : fi.body) {
+      if (!ins.result.empty() && ins.op != "LABEL" && ins.op != "GOTO" &&
+          ins.op != "IF_FALSE" && ins.op != "IF_TRUE" && ins.op != "PARAM" &&
+          ins.op != "RETURN" && ins.op != "CALL") {
+        addFuncSlot(ins.result);
+      }
+      // CALL result is a destination temp too
+      if (ins.op == "CALL" && !ins.result.empty()) {
+        addFuncSlot(ins.result);
+      }
+      forEachReadOperand(ins, [this](const std::string &name) { addFuncSlot(name); });
+      // Also consider PARAM arg as read (handled) and CALL arg1 not a slot.
+      if (ins.op == "CALL") {
+        // no extra
+      }
+    }
+  }
+
+  void loadOperandInFunc(const std::string &operand, const std::string &tagReg,
+                         const std::string &payloadReg) {
+    // same as loadOperand but uses funcSlotFor for locals
+    if (operand.empty()) {
+      emit("mov " + tagReg + ", " + std::to_string(kTagInt));
+      emit("mov " + payloadReg + ", 0");
+      return;
+    }
+    if (operand == "true" || operand == "false") {
+      emit("mov " + tagReg + ", " + std::to_string(kTagBool));
+      emit("mov " + payloadReg + ", " + (operand == "true" ? "1" : "0"));
+      return;
+    }
+    if (isStringLiteral(operand)) {
+      const std::string unquoted = operand.substr(1, operand.size() - 2);
+      const std::size_t id = internString(unquoted);
+      emit("mov " + tagReg + ", " + std::to_string(kTagString));
+      emit("lea " + payloadReg + ", [rip + .Lstr" + std::to_string(id) + "]");
+      return;
+    }
+    if (isFloatLiteral(operand)) {
+      const double v = std::stod(operand);
+      const uint64_t bits = std::bit_cast<uint64_t>(v);
+      emit("mov " + tagReg + ", " + std::to_string(kTagFloat));
+      emit(imm64Reg(payloadReg, static_cast<int64_t>(bits)));
+      return;
+    }
+    if (isNumericLiteral(operand)) {
+      const int64_t v = static_cast<int64_t>(std::stoll(operand));
+      emit("mov " + tagReg + ", " + std::to_string(kTagInt));
+      emit(imm64Reg(payloadReg, v));
+      return;
+    }
+    // variable
+    if (funcSlotIndex_.contains(operand) || globalNames_.contains(operand)) {
+      const SlotRef slot = funcSlotIndex_.contains(operand) ? funcSlotFor(operand) : globalSlot(operand);
+      emit("mov " + tagReg + ", " + slot.tagMem);
+      emit("mov " + payloadReg + ", " + slot.payloadMem);
+      return;
+    }
+    const SlotRef slot = globalSlot(operand);
+    emit("mov " + tagReg + ", " + slot.tagMem);
+    emit("mov " + payloadReg + ", " + slot.payloadMem);
+  }
+
+  void storeToSlotRef(const SlotRef &slot, const std::string &tagReg,
+                      const std::string &payloadReg) {
+    emit("mov " + slot.tagMem + ", " + tagReg);
+    emit("mov " + slot.payloadMem + ", " + payloadReg);
+  }
+
+  [[nodiscard]] SlotRef destSlotForFunc(const std::string &name) const {
+    if (funcSlotIndex_.contains(name)) return funcSlotFor(name);
+    return globalSlot(name);
+  }
+
+  void emitFuncReturn(const IRInstruction &ins) {
+    if (ins.arg1.empty()) {
+      emit("xor eax, eax");
+      emit("xor edx, edx"); // tag int, value 0
+    } else {
+      loadOperandInFunc(ins.arg1, "rax", "rdx");
+    }
+    // epilogue
+    emit("mov rsp, rbp");
+    emit("pop rbp");
+    emit("ret");
+  }
+
+  void emitFuncCall(const IRInstruction &ins) {
+    const std::string &callee = ins.arg1;
+    const int argc = ins.arg2.empty() ? 0 : std::stoi(ins.arg2);
+    // Collect args from pendingParams_ (in order pushed)
+    // System V AMD64: integer args in rdi,rsi,rdx,rcx,r8,r9
+    // We pass our tagged 16-byte values as two args? That doesn't fit.
+    // Instead, for simplicity: pass pointer to an array of slots on stack,
+    // OR pass tag/payload pairs in registers for up to 3 args.
+    // Easier and robust: push args onto stack as 16-byte slots (right-to-left),
+    // pass argc in rdi and pointer to first arg in rsi, callee pops? No.
+    //
+    // Simpler ABI for Zara-internal functions:
+    //   args passed as 16-byte slots on stack in order, then call.
+    //   caller cleans up. Return value in rax(tag), rdx(payload).
+    // We'll use this custom ABI consistently.
+    //
+    // For extern/syscall interop we special-case "syscall".
+    if (callee == "syscall") {
+      // syscall(number, a1, a2, a3, a4, a5, a6) - integer args/payloads
+      // Load args into rax, rdi, rsi, rdx, r10, r8, r9
+      static const char *regs[] = {"rax","rdi","rsi","rdx","r10","r8","r9"};
+      const int n = std::min(argc, 7);
+      // We need to load into temp regs then move to avoid clobbering.
+      // Load all into stack temp area then pop into regs.
+      for (int k = n - 1; k >= 0; --k) {
+        loadOperandInFunc(pendingParams_[k], "r11", "rcx"); // tag in r11, payload in rcx
+        emit("push rcx"); // push payload
+      }
+      // pop in reverse to get correct order into regs
+      for (int k = 0; k < n; ++k) {
+        emit("pop " + std::string(regs[k]));
+      }
+      emit("syscall");
+      // return value in rax (integer). Wrap as int tagged slot.
+      if (!ins.result.empty()) {
+        const SlotRef dest = destSlotForFunc(ins.result);
+        emit("mov rdx, rax"); // payload
+        emit("mov rax, " + std::to_string(kTagInt));
+        storeToSlotRef(dest, "rax", "rdx");
+      }
+      pendingParams_.clear();
+      return;
+    }
+
+    // Push args right-to-left as 16-byte tagged slots
+    for (int k = argc - 1; k >= 0; --k) {
+      loadOperandInFunc(pendingParams_[k], "rax", "rdx");
+      emit("push rdx"); // payload
+      emit("push rax"); // tag
+    }
+    // For extern C-style functions with single int arg / int return, we also
+    // provide a simple integer ABI shim: if callee is extern, pass first arg
+    // payload in rdi etc. But easier: emit a wrapper convention.
+    // We'll use our internal convention for all zara functions and also for
+    // extern: push tagged slots, callee reads them. That means extern must
+    // follow our ABI. For real C externs/syscalls we special-case.
+    if (functions_.count(callee)) {
+      emit("call " + funcLabel(callee));
+    } else {
+      // unknown/extern symbol - call directly by name
+      emit("call " + callee);
+    }
+    // caller cleanup
+    if (argc > 0) {
+      emit("add rsp, " + std::to_string(argc * 16));
+    }
+    // store return (rax=tag, rdx=payload)
+    if (!ins.result.empty()) {
+      const SlotRef dest = destSlotForFunc(ins.result);
+      storeToSlotRef(dest, "rax", "rdx");
+    }
+    pendingParams_.clear();
+  }
+
+  void emitInstructionInFunc(const IRInstruction &ins) {
+    if (ins.op == "PARAM") {
+      pendingParams_.push_back(ins.arg1);
+      return;
+    }
+    if (ins.op == "CALL") {
+      emitFuncCall(ins);
+      return;
+    }
+    if (ins.op == "RETURN") {
+      emitFuncReturn(ins);
+      return;
+    }
+    // For other ops, reuse logic but with func-local slot resolution.
+    if (ins.op == "ASSIGN") {
+      const SlotRef dest = destSlotForFunc(ins.result);
+      loadOperandInFunc(ins.arg1, "rax", "rdx");
+      storeToSlotRef(dest, "rax", "rdx");
+      return;
+    }
+    if (ins.op == "LABEL") { emitLabel(tacLabelAsm(ins.result)); return; }
+    if (ins.op == "GOTO") { emit("jmp " + tacLabelAsm(ins.result)); return; }
+    if (ins.op == "IF_FALSE" || ins.op == "IF_TRUE") {
+      loadOperandInFunc(ins.arg1, "rax", "rdx");
+      emitTruthy();
+      emit("test rdx, rdx");
+      emit(std::string(ins.op == "IF_TRUE" ? "jne " : "je ") + tacLabelAsm(ins.result));
+      return;
+    }
+    if (ins.op == "UNARY") {
+      const SlotRef dest = destSlotForFunc(ins.result);
+      if (ins.arg1 == "+") {
+        loadOperandInFunc(ins.arg2, "rax", "rdx");
+        storeToSlotRef(dest, "rax", "rdx");
+        return;
+      }
+      if (ins.arg1 == "-") {
+        const std::string p = ".Lun" + std::to_string(unaryCounter_++);
+        loadOperandInFunc(ins.arg2, "rax", "rdx");
+        emit("cmp rax, " + std::to_string(kTagFloat));
+        emit("jne " + p + "_int");
+        emit(imm64Reg("r8", INT64_MIN));
+        emit("xor rdx, r8");
+        storeToSlotRef(dest, "rax", "rdx");
+        emit("jmp " + p + "_end");
+        emitLabel(p + "_int");
+        emit("neg rdx");
+        storeToSlotRef(dest, std::to_string(kTagInt), "rdx");
+        emitLabel(p + "_end");
+        return;
+      }
+      if (ins.arg1 == "!") {
+        loadOperandInFunc(ins.arg2, "rax", "rdx");
+        emitTruthy();
+        emit("xor rdx, 1");
+        storeToSlotRef(dest, std::to_string(kTagBool), "rdx");
+        return;
+      }
+    }
+    // Binary / compare / logical: need to use loadOperandInFunc. 
+    // Easiest: temporarily swap by emitting inline. We'll handle common cases.
+    if (ins.op == "+" || ins.op == "-" || ins.op == "*") {
+      const std::size_t id = binaryCounter_++;
+      const std::string p = ".Lbin" + std::to_string(id);
+      const SlotRef dest = destSlotForFunc(ins.result);
+      const std::string intOp = ins.op == "+" ? "add" : (ins.op == "-" ? "sub" : "imul");
+      const std::string sseOp = ins.op == "+" ? "addsd" : (ins.op == "-" ? "subsd" : "mulsd");
+      loadOperandInFunc(ins.arg1, "rax", "rdx");
+      loadOperandInFunc(ins.arg2, "r8", "r9");
+      emit("cmp rax, " + std::to_string(kTagFloat));
+      emit("je " + p + "_float");
+      emit("cmp r8, " + std::to_string(kTagFloat));
+      emit("je " + p + "_float");
+      emit(intOp + " rdx, r9");
+      storeToSlotRef(dest, std::to_string(kTagInt), "rdx");
+      emit("jmp " + p + "_end");
+      emitToDoubleRegs(p);
+      emit(sseOp + " xmm0, xmm1");
+      emit("mov " + dest.tagMem + ", " + std::to_string(kTagFloat));
+      emit("movq " + dest.payloadMem + ", xmm0");
+      emitLabel(p + "_end");
+      return;
+    }
+    if (ins.op == "/") {
+      usesDivZero_ = true;
+      const std::size_t id = divCounter_++;
+      const std::string p = ".Ldiv" + std::to_string(id);
+      const SlotRef dest = destSlotForFunc(ins.result);
+      loadOperandInFunc(ins.arg1, "rax", "rdx");
+      loadOperandInFunc(ins.arg2, "r8", "r9");
+      emit("cmp rax, " + std::to_string(kTagFloat));
+      emit("je " + p + "_float");
+      emit("cmp r8, " + std::to_string(kTagFloat));
+      emit("je " + p + "_float");
+      emit("test r9, r9");
+      emit("je " + p + "_div_zero");
+      emit(imm64Reg("r10", INT64_MIN));
+      emit("cmp rdx, r10");
+      emit("jne " + p + "_do_idiv");
+      emit("cmp r9, -1");
+      emit("jne " + p + "_do_idiv");
+      emit("mov rdx, r10");
+      emit("jmp " + p + "_store_int");
+      emitLabel(p + "_do_idiv");
+      emit("mov rax, rdx");
+      emit("cqo");
+      emit("idiv r9");
+      emit("mov rdx, rax");
+      emitLabel(p + "_store_int");
+      storeToSlotRef(dest, std::to_string(kTagInt), "rdx");
+      emit("jmp " + p + "_end");
+      emitToDoubleRegs(p);
+      emit("pxor xmm2, xmm2");
+      emit("ucomisd xmm1, xmm2");
+      emit("je " + p + "_div_zero");
+      emit("divsd xmm0, xmm1");
+      emit("mov " + dest.tagMem + ", " + std::to_string(kTagFloat));
+      emit("movq " + dest.payloadMem + ", xmm0");
+      emit("jmp " + p + "_end");
+      emitLabel(p + "_div_zero");
+      emit("lea rdi, [rip + .Lerr_div_zero]");
+      emit("jmp __zara_error_exit");
+      emitLabel(p + "_end");
+      return;
+    }
+    if (ins.op == "&&" || ins.op == "||") {
+      const SlotRef dest = destSlotForFunc(ins.result);
+      loadOperandInFunc(ins.arg1, "rax", "rdx");
+      emitTruthy();
+      emit("mov r10, rdx");
+      loadOperandInFunc(ins.arg2, "rax", "rdx");
+      emitTruthy();
+      emit(std::string(ins.op == "&&" ? "and" : "or") + " rdx, r10");
+      storeToSlotRef(dest, std::to_string(kTagBool), "rdx");
+      return;
+    }
+    if (ins.op == "<" || ins.op == "<=" || ins.op == ">" || ins.op == ">=" ||
+        ins.op == "==" || ins.op == "!=") {
+      const std::size_t id = cmpCounter_++;
+      const std::string p = ".Lcmp" + std::to_string(id);
+      const SlotRef dest = destSlotForFunc(ins.result);
+      const std::string &op = ins.op;
+      std::string intCc, floatCc;
+      if (op == "<") { intCc = "l"; floatCc = "b"; }
+      else if (op == "<=") { intCc = "le"; floatCc = "be"; }
+      else if (op == ">") { intCc = "g"; floatCc = "a"; }
+      else if (op == ">=") { intCc = "ge"; floatCc = "ae"; }
+      else if (op == "==") { intCc = "e"; floatCc = "e"; }
+      else { intCc = "ne"; floatCc = "ne"; }
+      const bool isEquality = (op == "==" || op == "!=");
+      loadOperandInFunc(ins.arg1, "rax", "rdx");
+      loadOperandInFunc(ins.arg2, "r8", "r9");
+      if (isEquality) {
+        usesStrEq_ = true;
+        emit("cmp rax, " + std::to_string(kTagString));
+        emit("jne " + p + "_num");
+        emit("cmp r8, " + std::to_string(kTagString));
+        emit("jne " + p + "_num");
+        emit("mov rdi, rdx");
+        emit("mov rsi, r9");
+        emit("call __zara_str_eq");
+        emit("movzx edx, al");
+        if (op == "!=") emit("xor rdx, 1");
+        emit("jmp " + p + "_store");
+        emitLabel(p + "_num");
+      }
+      emit("cmp rax, " + std::to_string(kTagFloat));
+      emit("je " + p + "_float");
+      emit("cmp r8, " + std::to_string(kTagFloat));
+      emit("je " + p + "_float");
+      emit("cmp rdx, r9");
+      emit("set" + intCc + " al");
+      emit("movzx edx, al");
+      emit("jmp " + p + "_store");
+      emitToDoubleRegs(p);
+      emit("ucomisd xmm0, xmm1");
+      emit("set" + floatCc + " al");
+      emit("movzx edx, al");
+      emitLabel(p + "_store");
+      storeToSlotRef(dest, std::to_string(kTagBool), "rdx");
+      return;
+    }
+    // Fallback: ignore unsupported in function (should not happen for supported subset)
+  }
+
+  void emitFunction(const FuncInfo &fi) {
+    // Skip if extern-only (no body) - but we only collected defined ones.
+    collectFuncSlots(fi);
+    pendingParams_.clear();
+
+    emitLabel(fi.label);
+    emit("push rbp");
+    emit("mov rbp, rsp");
+    const std::size_t frameSize = ((funcSlots_.size() * 16) + 15) & ~std::size_t(15);
+    if (frameSize > 0) {
+      emit("sub rsp, " + std::to_string(frameSize));
+      // zero-init slots
+      for (std::size_t i = 0; i < funcSlots_.size(); ++i) {
+        const SlotRef s = frameSlot(i);
+        emit("mov " + s.tagMem + ", 0");
+        emit("mov " + s.payloadMem + ", 0");
+      }
+    }
+    // Load parameters from stack (pushed by caller right-to-left as [tag][payload] pairs)
+    // Caller pushed: for each arg k (right-to-left): push payload; push tag.
+    // So stack layout above rbp+16: [retaddr][rbp][...frame...]
+    // args start at rbp+16: arg0.tag, arg0.payload, arg1.tag, arg1.payload, ...
+    for (std::size_t pi = 0; pi < fi.params.size(); ++pi) {
+      const std::string &pname = fi.params[pi];
+      const SlotRef dest = destSlotForFunc(pname);
+      const std::size_t offset = 16 + pi * 16; // rbp+16 is first arg's tag
+      emit("mov rax, QWORD PTR [rbp + " + std::to_string(offset) + "]");
+      emit("mov rdx, QWORD PTR [rbp + " + std::to_string(offset + 8) + "]");
+      storeToSlotRef(dest, "rax", "rdx");
+    }
+
+    for (const auto &ins : fi.body) {
+      emitInstructionInFunc(ins);
+    }
+
+    // default return 0
+    emit("xor eax, eax");
+    emit("xor edx, edx");
+    emit("mov rsp, rbp");
+    emit("pop rbp");
+    emit("ret");
+  }
+
   void emitInstruction(const IRInstruction &ins) {
     if (ins.op == "ASSIGN") {
       const SlotRef dest = slotFor(ins.result);
@@ -726,6 +1249,50 @@ private:
       emitBranchIf(ins, false);
     } else if (ins.op == "IF_TRUE") {
       emitBranchIf(ins, true);
+    } else if (ins.op == "PARAM") {
+      pendingParams_.push_back(ins.arg1);
+    } else if (ins.op == "CALL") {
+      // top-level call
+      // reuse func call logic but load from top-level slots
+      const std::string &callee = ins.arg1;
+      const int argc = ins.arg2.empty() ? 0 : std::stoi(ins.arg2);
+      if (callee == "syscall") {
+        static const char *regs[] = {"rax","rdi","rsi","rdx","r10","r8","r9"};
+        const int n = std::min(argc, 7);
+        for (int k = n - 1; k >= 0; --k) {
+          loadOperand(pendingParams_[k], "r11", "rcx");
+          emit("push rcx");
+        }
+        for (int k = 0; k < n; ++k) {
+          emit("pop " + std::string(regs[k]));
+        }
+        emit("syscall");
+        if (!ins.result.empty()) {
+          const SlotRef dest = slotFor(ins.result);
+          emit("mov rdx, rax");
+          emit("mov rax, " + std::to_string(kTagInt));
+          storeToSlot(dest, "rax", "rdx");
+        }
+        pendingParams_.clear();
+      } else {
+        for (int k = argc - 1; k >= 0; --k) {
+          loadOperand(pendingParams_[k], "rax", "rdx");
+          emit("push rdx");
+          emit("push rax");
+        }
+        if (functions_.count(callee)) {
+          emit("call " + funcLabel(callee));
+        } else {
+          // extern or undefined - emit direct call to symbol name
+          emit("call " + callee);
+        }
+        if (argc > 0) emit("add rsp, " + std::to_string(argc * 16));
+        if (!ins.result.empty()) {
+          const SlotRef dest = slotFor(ins.result);
+          storeToSlot(dest, "rax", "rdx");
+        }
+        pendingParams_.clear();
+      }
     }
     (void)context_;
   }
