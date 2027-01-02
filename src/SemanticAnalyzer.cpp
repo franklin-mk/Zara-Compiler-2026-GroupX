@@ -629,6 +629,13 @@ void StatementAnalyzer::analyzeFunctionDecl(
   Type returnType =
       decl.returnType ? typeFromName(*decl.returnType) : Type::Void();
 
+  // Extern declarations have no body to analyze. They are only a symbol
+  // declaration (forward declaration / external linkage) and do not allow
+  // variadic parameters in this language.
+  if (decl.isExtern) {
+    return;
+  }
+
   // Inherited constructors are never implicit: a derived initializer must call
   // the parent constructor explicitly with `super(...)`.
   if (isMethod && decl.name == "init" && context.inClassMethod() &&

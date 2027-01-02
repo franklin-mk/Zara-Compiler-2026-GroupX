@@ -76,6 +76,7 @@ BAD_FLOAT   {DIGIT}+(\.{DIGIT}*){2,}
 "extends"       { addToken(TokenType::EXTENDS); return 1; }
 "this"          { addToken(TokenType::THIS); return 1; }
 "super"         { addToken(TokenType::SUPERKW); return 1; }
+"extern"        { addToken(TokenType::EXTERN); return 1; }
 
   /* =========================================
      MULTI-CHARACTER AND SINGLE-CHARACTER OPERATORS

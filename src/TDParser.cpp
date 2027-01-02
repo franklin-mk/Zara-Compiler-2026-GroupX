@@ -354,6 +354,16 @@ StmtPtr TDParser::parseDeclaration() {
   if (matchToken(TokenType::CLASS)) {
     return parseClassDeclaration();
   }
+  if (matchToken(TokenType::EXTERN)) {
+    const Token &externTok = previousToken();
+    if (!matchToken(TokenType::FUNCTION)) {
+      reportError(externTok, "Expected 'function' after 'extern'.");
+      return nullptr;
+    }
+    auto fn = parseFunctionDeclaration(/*isExtern=*/true);
+    if (!fn) return nullptr;
+    return makeStatement<FunctionDeclStmt>(fn->line, fn->column, std::move(*fn));
+  }
   if (matchToken(TokenType::FUNCTION)) {
     return wrapOptionalStatement(parseFunctionDeclaration());
   }
@@ -420,7 +430,7 @@ StmtPtr TDParser::parseClassDeclaration() {
       std::move(fields), std::move(methods));
 }
 
-std::optional<FunctionDeclStmt> TDParser::parseFunctionDeclaration() {
+std::optional<FunctionDeclStmt> TDParser::parseFunctionDeclaration(bool isExtern) {
   const Token &functionKeywordToken = previousToken();
 
   std::optional<std::string> returnTypeName;
@@ -466,6 +476,25 @@ std::optional<FunctionDeclStmt> TDParser::parseFunctionDeclaration() {
     return std::nullopt;
   }
 
+  if (isExtern) {
+    if (!consumeToken(TokenType::SEMICOLON,
+                      "Expected ';' after extern function declaration.")) {
+      return std::nullopt;
+    }
+    BlockStmt emptyBody;
+    emptyBody.line = functionKeywordToken.line;
+    emptyBody.column = functionKeywordToken.column;
+    return FunctionDeclStmt{
+        .line = functionKeywordToken.line,
+        .column = functionKeywordToken.column,
+        .name = resolveTokenLexeme(*functionNameToken),
+        .returnType = std::move(returnTypeName),
+        .parameters = std::move(parameters),
+        .body = std::move(emptyBody),
+        .isExtern = true,
+    };
+  }
+
   if (!consumeToken(TokenType::LEFTBRACE,
                     "Expected '{' before function body.")) {
     return std::nullopt;
@@ -483,6 +512,7 @@ std::optional<FunctionDeclStmt> TDParser::parseFunctionDeclaration() {
       .returnType = std::move(returnTypeName),
       .parameters = std::move(parameters),
       .body = std::move(*functionBody),
+      .isExtern = false,
   };
 }
 

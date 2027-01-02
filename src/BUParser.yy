@@ -79,6 +79,7 @@
 %token EXTENDS "extends"
 %token THIS "this"
 %token SUPERKW "super"
+%token EXTERN "extern"
 
 // Operators and delimiters.
 %token ASSIGNMENT "="
@@ -167,6 +168,7 @@
 %type <std::string> base_type type_name typed_type_name
 %type <std::optional<std::string>> class_extends
 %type <BUParserFunctionTail> function_tail
+%type <std::vector<zara::ast::Parameter>> function_tail_extern
 %type <BUParserClassBody> class_body
 
 %start program
@@ -551,6 +553,7 @@ function_declaration:
           .returnType = std::nullopt,
           .parameters = std::move($3.parameters),
           .body = std::move($3.body),
+          .isExtern = false,
       };
     }
   | FUNCTION typed_type_name IDENTIFIER function_tail {
@@ -561,6 +564,29 @@ function_declaration:
           .returnType = std::move($2),
           .parameters = std::move($4.parameters),
           .body = std::move($4.body),
+          .isExtern = false,
+      };
+    }
+  | EXTERN FUNCTION IDENTIFIER function_tail_extern {
+      $$ = FunctionDeclStmt{
+          .line = buLine(@2),
+          .column = buColumn(@2),
+          .name = std::move($3),
+          .returnType = std::nullopt,
+          .parameters = std::move($4),
+          .body = zara::ast::BlockStmt{.line = buLine(@2), .column = buColumn(@2), .statements = {}},
+          .isExtern = true,
+      };
+    }
+  | EXTERN FUNCTION typed_type_name IDENTIFIER function_tail_extern {
+      $$ = FunctionDeclStmt{
+          .line = buLine(@2),
+          .column = buColumn(@2),
+          .name = std::move($4),
+          .returnType = std::move($3),
+          .parameters = std::move($5),
+          .body = zara::ast::BlockStmt{.line = buLine(@2), .column = buColumn(@2), .statements = {}},
+          .isExtern = true,
       };
     }
   ;
@@ -571,6 +597,12 @@ function_tail:
           .parameters = std::move($2),
           .body = std::move($4),
       };
+    }
+  ;
+
+function_tail_extern:
+    LEFTPAREN parameter_list RIGHTPAREN SEMICOLON {
+      $$ = std::move($2);
     }
   ;
 
@@ -922,6 +954,8 @@ parser::symbol_type yylex(::BUParser& buParser) {
     return parser::make_THIS(tokenLocation);
   case TokenType::SUPERKW:
     return parser::make_SUPERKW(tokenLocation);
+  case TokenType::EXTERN:
+    return parser::make_EXTERN(tokenLocation);
 
   case TokenType::ASSIGNMENT:
     return parser::make_ASSIGNMENT(tokenLocation);

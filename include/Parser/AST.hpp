@@ -179,6 +179,7 @@ struct FunctionDeclStmt {
   std::optional<std::string> returnType;
   std::vector<Parameter> parameters;
   BlockStmt body;
+  bool isExtern{false};
 };
 
 struct ClassDeclStmt {

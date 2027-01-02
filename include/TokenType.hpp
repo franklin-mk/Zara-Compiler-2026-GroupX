@@ -52,6 +52,7 @@ enum class TokenType {
   EXTENDS,
   THIS,
   SUPERKW,
+  EXTERN,
 
   ENDOFFILE,
 };

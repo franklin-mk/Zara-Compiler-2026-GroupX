@@ -61,7 +61,7 @@ private:
   [[nodiscard]] zara::ast::StmtPtr parseDeclaration();
   [[nodiscard]] zara::ast::StmtPtr parseClassDeclaration();
   [[nodiscard]] std::optional<zara::ast::FunctionDeclStmt>
-  parseFunctionDeclaration();
+  parseFunctionDeclaration(bool isExtern = false);
   [[nodiscard]] std::optional<zara::ast::VarDeclStmt>
   parseVariableDeclaration();
   [[nodiscard]] zara::ast::StmtPtr parseBlockItem();

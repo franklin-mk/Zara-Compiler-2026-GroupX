@@ -520,6 +520,10 @@ SynthesizedAttr
 SDTTranslator::translateFunction(const zara::ast::FunctionDeclStmt &fn,
                                  const std::string &classPrefix) {
   SynthesizedAttr out;
+  // Extern declarations have no body to emit in IR.
+  if (fn.isExtern) {
+    return out;
+  }
   const std::string fullName =
       classPrefix.empty() ? fn.name : (classPrefix + "." + fn.name);
 
